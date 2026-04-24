@@ -1,0 +1,581 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+
+}
+
+
+model Crop {
+  id        String    @id
+  name      String    @unique
+  urduName  String?
+  family    String?
+  isActive  Boolean   @default(true)
+
+  // pH and EC penalty formula coefficients
+  // Each crop reacts differently to high pH and salinity
+  // These numbers go into the fertilizer algorithm formulas
+  phPenaltyTrigger      Decimal   @default(7.2)   @db.Decimal(4, 2)
+  phPenaltyKappa   Decimal @default(0.35) @db.Decimal(5, 4)
+  ecPenaltyTrigger Decimal @default(2.0)  @db.Decimal(4, 2)
+  ecPenaltyLambda  Decimal @default(0.15) @db.Decimal(5, 4)
+  ecKCap           Decimal @default(1.60) @db.Decimal(4, 2)
+
+  // Relations — other tables that reference this crop
+  parameters    cropParameter?
+  growthStages GrowthStage[]
+  npkTiers     NpkTier[]
+  diseaseMap   CropDiseaseMap[]
+  cycles       CropCycle[]
+  regionSeasons     RegionSeason[]         
+  rotationScenarios CropRotationScenario[]
+
+  @@map("crops")
+}
+
+
+model cropParameter{
+  id      String  @id     @default(uuid())
+  cropId  String  @unique
+  crop    Crop    @relation(fields: [cropId], references: [id])
+
+  optimalTempMinC         Decimal? @db.Decimal(4, 1)
+  optimalTempMaxC         Decimal? @db.Decimal(4, 1)
+  floweringFailBelowC     Decimal? @db.Decimal(4, 1)
+  floweringFailAboveC     Decimal? @db.Decimal(4, 1)
+  frostKillTempC          Decimal? @db.Decimal(4, 1)
+  ecThresholdNoStress     Decimal? @db.Decimal(4, 1)
+  ecThreshold50PctLoss    Decimal? @db.Decimal(4, 1)
+  optimalPhMin            Decimal? @db.Decimal(4, 2)
+  optimalPhMax            Decimal? @db.Decimal(4, 2)
+  cropDurationDays        Int?
+  nurseryDurationDays     Int?
+  plantsPerAcreTypical    Int?
+
+  @@map("crop_parameters")
+}
+
+
+model GrowthStage {
+  id                      String @id @default(uuid())
+  cropId                  String
+  crop                    Crop   @relation(fields: [cropId], references: [id])
+  stageNumber             Int    // 0, 1, 2, 3, 4
+  stageName               String // 'Establishment'
+  daysFromTransplantStart Int
+  daysFromTransplantEnd   Int
+  description             String?
+
+  //Relations
+  npkRequirements NpkStageRequirement[]
+  stageLogs       CycleStageLog[]
+
+  @@unique([cropId, stageNumber])
+  @@map("growth_stages")
+}
+
+
+model Region {
+  id                  String  @id        // e.g. 'PUN-PLAINS', 'SND-COASTAL'
+  province            String
+  zoneName            String
+  focalDistricts      String[]
+  climateType         String?
+  elevationMinM       Int?
+  elevationMaxM       Int?
+  avgAnnualRainfallMm Int?
+  soilTypeDominant    String?
+  productionSharePct  Decimal? @db.Decimal(5, 2)
+
+  //Relations
+  seasons             RegionSeason[]
+  plots               FarmPlot[]
+  soilProfileRegional SoilProfileRegional[]
+  soilProfileDistrict SoilProfileDistrict[]
+
+  @@map("regions")
+}
+
+
+
+model RegionSeason {
+  id                  String  @id       // e.g. 'PUN-PLAINS-TOMATO-SPRING'
+  regionId            String
+  region              Region  @relation(fields: [regionId], references: [id])
+  cropId              String
+  crop                Crop    @relation(fields: [cropId], references: [id])
+  seasonName          String            // 'Spring', 'Autumn'
+  nurserySowingStart  String            // 'MM-DD' format e.g. '01-15'
+  nurserySowingEnd    String
+  transplantingStart  String
+  transplantingEnd    String
+  harvestStart        String
+  harvestEnd          String
+  isPrimary           Boolean @default(false)
+  notes               String?
+
+  @@map("region_seasons")
+}
+
+
+model SoilProfileRegional {
+  id                     String  @id @default(uuid())
+  regionId               String
+  region                 Region  @relation(fields: [regionId], references: [id])
+  profileName            String
+  phTypical              Decimal @db.Decimal(4, 2)
+  ecDsmTypical           Decimal @db.Decimal(5, 2)
+  organicCarbonPctTypical Decimal? @db.Decimal(4, 2)
+  texture                String?
+
+  @@map("soil_profiles_regional")   
+}
+
+
+model SoilProfileDistrict {
+  district              String  @id
+  province              String
+  regionId              String?
+  region                Region? @relation(fields: [regionId], references: [id])
+  phTypical             Decimal @db.Decimal(4, 2)
+  ecDsmTypical          Decimal @db.Decimal(5, 2)
+  organicCarbonPct      Decimal? @db.Decimal(4, 2)
+  texture               String?
+
+  @@map("soil_profiles_district")
+}
+
+
+model SoilProfileProvince {
+  province              String  @id
+  phTypical             Decimal @db.Decimal(4, 2)
+  ecDsmTypical          Decimal @db.Decimal(5, 2)
+  organicCarbonPct      Decimal? @db.Decimal(4, 2)
+
+  @@map("soil_profiles_province")
+}
+
+
+
+model WaterSourceType {
+  id                    String  @id       // 'CANAL', 'TUBEWELL', 'WELL'
+  label                 String
+  qualityClass          String            // 'GOOD', 'ACCEPTABLE', 'POOR'
+  defaultEcDsm          Decimal @db.Decimal(5, 2)
+  ecAdditionToSoil      Decimal @db.Decimal(5, 2) 
+
+  nModifier             Decimal @default(1.00) @db.Decimal(4, 2)
+  pModifier             Decimal @default(1.00) @db.Decimal(4, 2)
+  kModifier             Decimal @default(1.00) @db.Decimal(4, 2)
+
+  mopProhibited         Boolean @default(false)
+  preferredKSourceId    String?
+  preferredNSourceId    String?
+
+  gypsumKgPerAcre       Int     @default(0)
+  sulphurKgPerAcre      Int     @default(0)
+  kCreditKgPerAcreSeason Decimal @default(0) @db.Decimal(5, 2)
+
+  leachingFraction      Decimal @default(0) @db.Decimal(4, 2)
+
+  alertMessage          String?
+
+  // Relations
+  plots                 FarmPlot[]
+
+  @@map("water_source_types")
+}
+
+
+
+model TunnelType {
+  id                        String  @id   // 'OPEN_FIELD', 'TUNNEL_SIMPLE', 'TUNNEL_ADVANCED'
+  label                     String
+  tempDayOffsetC            Decimal @default(0) @db.Decimal(4, 1)
+  tempNightOffsetC          Decimal @default(0) @db.Decimal(4, 1)
+  rhAbsoluteAdditionPct     Decimal @default(0) @db.Decimal(4, 1)
+  rhCapPct                  Int     @default(100)
+  fungalRiskMultiplier      Decimal @default(1.00) @db.Decimal(4, 2)
+  bacterialRiskMultiplier   Decimal @default(1.00) @db.Decimal(4, 2)
+
+  // Relations
+  plots                     FarmPlot[]
+  diseaseAdjustments        DiseaseTunnelAdjustment[]
+
+  @@map("tunnel_types")
+}
+
+
+model CommercialFertilizer {
+  id                    String  @id       // 'UREA', 'DAP', 'NITROPHOS', 'MOP', 'SOP'
+  commercialName        String
+  grade                 String?           // '46-0-0'
+  bagWeightKg           Int     @default(50)
+  nKgPerBag             Decimal? @db.Decimal(5, 2)
+  pElementalKgPerBag    Decimal? @db.Decimal(5, 2)
+  kElementalKgPerBag    Decimal? @db.Decimal(5, 2)
+  phSuitability         String?           // 'EXCELLENT', 'GOOD', 'POOR'
+  typicalPricePkrPerBag Int?
+
+  // Relations
+  recItems              FertilizerRecItem[]
+
+  @@map("commercial_fertilizers")
+}
+
+
+// ============================================================
+// NPK TIERS — Intensity levels per crop
+// e.g. 'TOMATO_COMMERCIAL', 'TOMATO_EXTENSION', 'WHEAT_COMMERCIAL'
+// ============================================================
+
+model NpkTier {
+  id             String @id     // 'TOMATO_COMMERCIAL'
+  cropId         String
+  crop           Crop   @relation(fields: [cropId], references: [id])
+  label          String         // 'Commercial High Yield'
+  totalSeasonNKg Decimal @db.Decimal(6, 2)
+  totalSeasonPKg Decimal @db.Decimal(6, 2)
+  totalSeasonKKg Decimal @db.Decimal(6, 2)
+
+  // Relations
+  requirements   NpkStageRequirement[]
+  cycles         CropCycle[]
+
+  @@map("npk_tiers")
+}
+
+// ============================================================
+// NPK STAGE REQUIREMENTS — kg/acre per stage per tier
+// ============================================================
+
+model NpkStageRequirement {
+  id              String      @id @default(uuid())
+  tierId          String
+  tier            NpkTier     @relation(fields: [tierId], references: [id])
+  stageId         String
+  stage           GrowthStage @relation(fields: [stageId], references: [id])
+  nKg             Decimal     @db.Decimal(6, 2)
+  pElementalKg    Decimal     @db.Decimal(6, 2)
+  kElementalKg    Decimal     @db.Decimal(6, 2)
+  applicationNote String?
+
+  @@unique([tierId, stageId])
+  @@map("npk_stage_requirements")
+}
+
+// ============================================================
+// CROP ROTATION SCENARIOS — Effect of previous crop on nitrogen
+// ============================================================
+
+model CropRotationScenario {
+  id                            String  @id   // 'LEGUME', 'WHEAT', 'COTTON', 'FALLOW'
+  cropId                        String
+  crop                          Crop    @relation(fields: [cropId], references: [id])
+  label                         String
+  nCreditKgStage1               Decimal @default(0) @db.Decimal(5, 2)
+  nDebitKgStage1StubbleIn       Decimal @default(0) @db.Decimal(5, 2)
+  nDebitKgStage1StubbleRemoved  Decimal @default(0) @db.Decimal(5, 2)
+  applyCredit                   Boolean @default(false)
+  applyDebit                    Boolean @default(false)
+  biomassRemovalCreditFactor    Decimal @default(1.0) @db.Decimal(4, 2)
+  rationale                     String?
+
+  @@map("crop_rotation_scenarios")
+}
+
+
+// ============================================================
+// DISEASES — Master disease catalog
+// ============================================================
+model Disease {
+  id                  String  @id   // 'LATE_BLIGHT', 'EARLY_BLIGHT'
+  diseaseName         String
+  commonNameUrdu      String?
+  pathogenType        String?       // 'Fungal', 'Viral', 'Bacterial'
+  vector              String?       // 'Whitefly', 'Rain splash'
+  cureAvailable       Boolean @default(false)
+
+  // Relations
+  cropMap             CropDiseaseMap[]
+  weatherTriggers     DiseaseWeatherTrigger[]
+  tunnelAdjustments   DiseaseTunnelAdjustment[]
+  alerts              DiseaseAlert[]
+
+  @@map("diseases")
+}
+
+
+// ============================================================
+// CROP DISEASE MAP — Which diseases affect which crops
+// Late Blight affects both Tomato AND Potato
+// This is why Disease doesn't have a single cropId
+// ============================================================
+
+model CropDiseaseMap {
+  id               String  @id @default(uuid())
+  cropId           String
+  crop             Crop    @relation(fields: [cropId], references: [id])
+  diseaseId        String
+  disease          Disease @relation(fields: [diseaseId], references: [id])
+  defaultAlertLevel String          // 'CRITICAL', 'HIGH', 'WARNING'
+
+  @@unique([cropId, diseaseId])
+  @@map("crop_disease_map")
+}
+
+
+// ============================================================
+// DISEASE WEATHER TRIGGERS — Environmental thresholds
+// ============================================================
+
+model DiseaseWeatherTrigger {
+  id                   String  @id @default(uuid())
+  diseaseId            String
+  disease              Disease @relation(fields: [diseaseId], references: [id])
+  tempMinC             Decimal? @db.Decimal(5, 1)
+  tempMaxC             Decimal? @db.Decimal(5, 1)
+  humidityPctMin       Int?
+  humidityPctMax       Int?
+  consecutiveDays      Int     @default(1)
+  rainfallMmTrigger    Decimal? @db.Decimal(5, 1)
+  riskWindowStageNums  Int[]             // [1, 2, 3] — active in these stage numbers
+
+  @@map("disease_weather_triggers")
+}
+
+
+// ============================================================
+// DISEASE TUNNEL ADJUSTMENTS — Risk multiplier inside tunnels
+// ============================================================
+
+model DiseaseTunnelAdjustment {
+  id             String     @id @default(uuid())
+  diseaseId      String
+  disease        Disease    @relation(fields: [diseaseId], references: [id])
+  tunnelTypeId   String
+  tunnelType     TunnelType @relation(fields: [tunnelTypeId], references: [id])
+  riskMultiplier Decimal    @db.Decimal(4, 2)
+
+  @@unique([diseaseId, tunnelTypeId])
+  @@map("disease_tunnel_adjustments")
+}
+
+
+// ============================================================
+// OPERATIONAL TABLES — Created at runtime by farmers and system
+// ============================================================
+
+model Farmer {
+  id                    String   @id @default(uuid())
+  fullName              String
+  phoneNumber           String   @unique
+  province              String?
+  district              String?
+  preferredLanguage     String   @default("ur")
+  farmingExperienceYears Int?
+  passwordHash          String?            // for auth
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  plots                 FarmPlot[]
+  notifications         NotificationLog[]
+
+  @@map("farmers")
+}
+
+
+model FarmPlot {
+  id                String       @id @default(uuid())
+  farmerId          String
+  farmer            Farmer       @relation(fields: [farmerId], references: [id], onDelete: Cascade)
+  plotName          String?
+  latitude          Decimal      @db.Decimal(9, 6)
+  longitude         Decimal      @db.Decimal(9, 6)
+  areaAcres         Decimal      @db.Decimal(7, 3)
+  province          String?
+  district          String?
+  regionId          String?
+  region            Region?      @relation(fields: [regionId], references: [id])
+  farmingTypeId     String
+  farmingType       TunnelType   @relation(fields: [farmingTypeId], references: [id])
+  irrigationSourceId String?
+  irrigationSource  WaterSourceType? @relation(fields: [irrigationSourceId], references: [id])
+  irrigationEcDsm   Decimal?     @db.Decimal(5, 2)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  // Relations
+  soilData          PlotSoilData[]
+  cycles            CropCycle[]
+  weatherLogs       WeatherLog[]
+
+  @@map("farm_plots")
+}
+
+
+model PlotSoilData {
+  id                  Int      @id @default(autoincrement())
+  plotId              String
+  plot                FarmPlot @relation(fields: [plotId], references: [id], onDelete: Cascade)
+  dataSource          String   // 'FARMER_LAB', 'SOILGRIDS_API', 'DISTRICT_FALLBACK', 'PROVINCE_FALLBACK'
+  confidenceLevel     String   // 'HIGH', 'MEDIUM', 'LOW'
+  ph                  Decimal? @db.Decimal(4, 2)
+  ecDsm               Decimal? @db.Decimal(5, 2)
+  organicCarbonPct    Decimal? @db.Decimal(4, 2)
+  texture             String?
+  isActive            Boolean  @default(true)
+  recordedAt          DateTime @default(now())
+
+  @@map("plot_soil_data")
+}
+
+
+model CropCycle {
+  id                  String      @id @default(uuid())
+  plotId              String
+  plot                FarmPlot    @relation(fields: [plotId], references: [id], onDelete: Cascade)
+  cropId              String
+  crop                Crop        @relation(fields: [cropId], references: [id])
+  npkTierId           String
+  npkTier             NpkTier     @relation(fields: [npkTierId], references: [id])
+  varietyName         String?
+  previousCropId      String?
+  stubbleIncorporated Boolean?
+  transplantDate      DateTime
+  expectedHarvestDate DateTime?
+  actualHarvestDate   DateTime?
+  status              String      @default("ACTIVE") // 'ACTIVE', 'HARVESTED', 'ABANDONED'
+  createdAt           DateTime    @default(now())
+
+  // Relations
+  stageLogs           CycleStageLog[]
+  fertRecs            FertilizerRec[]
+  diseaseAlerts       DiseaseAlert[]
+  dsvAccumulation     DsvAccumulation[]
+
+  @@map("crop_cycles")
+}
+
+
+model CycleStageLog {
+  id                 Int         @id @default(autoincrement())
+  cycleId            String
+  cycle              CropCycle   @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  stageId            String
+  stage              GrowthStage @relation(fields: [stageId], references: [id])
+  enteredAt          DateTime    @default(now())
+  daysSinceTransplant Int
+
+  @@map("cycle_stage_logs")
+}
+
+
+model WeatherLog {
+  id                Int      @id @default(autoincrement())
+  plotId            String
+  plot              FarmPlot @relation(fields: [plotId], references: [id], onDelete: Cascade)
+  readingDate       DateTime @db.Date
+  rawTempMaxC       Decimal? @db.Decimal(5, 2)
+  rawTempMinC       Decimal? @db.Decimal(5, 2)
+  rawTempAvgC       Decimal? @db.Decimal(5, 2)
+  rawHumidityPct    Decimal? @db.Decimal(5, 2)
+  rawRainfallMm     Decimal? @db.Decimal(6, 2)
+  adjTempMaxC       Decimal? @db.Decimal(5, 2)
+  adjTempMinC       Decimal? @db.Decimal(5, 2)
+  adjTempAvgC       Decimal? @db.Decimal(5, 2)
+  adjHumidityPct    Decimal? @db.Decimal(5, 2)
+  leafWetnessHours  Decimal? @db.Decimal(4, 1)
+
+  @@unique([plotId, readingDate])
+  @@map("weather_logs")
+}
+
+
+model FertilizerRec {
+  id                  String    @id @default(uuid())
+  cycleId             String
+  cycle               CropCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  stageId             String
+  soilPhUsed          Decimal?  @db.Decimal(4, 2)
+  soilEcUsed          Decimal?  @db.Decimal(5, 2)
+  effectiveEcUsed     Decimal?  @db.Decimal(5, 2)
+  irrigationEcUsed    Decimal?  @db.Decimal(5, 2)
+  nAdjKg              Decimal?  @db.Decimal(7, 2)
+  pAdjKg              Decimal?  @db.Decimal(7, 2)
+  kAdjKg              Decimal?  @db.Decimal(7, 2)
+  gypsumKgRecommended Decimal?  @db.Decimal(7, 2)   // NEW — from water source
+  sulphurKgRecommended Decimal? @db.Decimal(7, 2)   // NEW — from water source
+  fertilizerRoute     String?   // 'DAP_ROUTE', 'NITROPHOS_ROUTE'
+  kSourceId           String?
+  generatedAt         DateTime  @default(now())
+  acknowledgedByFarmer Boolean  @default(false)
+
+  // Relations
+  items               FertilizerRecItem[]
+
+  @@map("fertilizer_recs")
+}
+
+
+model FertilizerRecItem {
+  id                  Int                  @id @default(autoincrement())
+  recId               String
+  rec                 FertilizerRec        @relation(fields: [recId], references: [id], onDelete: Cascade)
+  fertilizerId        String
+  fertilizer          CommercialFertilizer @relation(fields: [fertilizerId], references: [id])
+  bagsRequired        Decimal              @db.Decimal(6, 2)
+  kgTotal             Decimal              @db.Decimal(7, 2)
+  applicationTiming   String?
+  purpose             String?              // 'N', 'P', 'K', 'GYPSUM', 'SULPHUR'
+
+  @@map("fertilizer_rec_items")
+}
+
+
+model DiseaseAlert {
+  id                   String    @id @default(uuid())
+  cycleId              String
+  cycle                CropCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  diseaseId            String
+  disease              Disease   @relation(fields: [diseaseId], references: [id])
+  alertSource          String    // 'WEATHER_TRIGGER', 'MANUAL'
+  alertLevel           String    // 'CRITICAL', 'HIGH', 'WARNING'
+  triggerTempC         Decimal?  @db.Decimal(5, 2)
+  triggerHumidityPct   Decimal?  @db.Decimal(5, 2)
+  isDismissed          Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+
+  @@map("disease_alerts")
+}
+
+model DsvAccumulation {
+  id             Int       @id @default(autoincrement())
+  cycleId        String
+  cycle          CropCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  asOfDate       DateTime  @db.Date
+  cumulativeDsv  Int       @default(0)
+  lastResetDate  DateTime? @db.Date
+
+  @@unique([cycleId, asOfDate])
+  @@map("dsv_accumulation")
+}
+
+
+model NotificationLog {
+  id               Int      @id @default(autoincrement())
+  farmerId         String
+  farmer           Farmer   @relation(fields: [farmerId], references: [id])
+  notificationType String
+  title            String
+  body             String
+  delivered        Boolean  @default(false)
+  sentAt           DateTime @default(now())
+
+  @@map("notification_logs")
+}
