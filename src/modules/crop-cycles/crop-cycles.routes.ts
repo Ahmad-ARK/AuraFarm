@@ -11,5 +11,6 @@ router.get('/:id', authenticate, cropCyclesController.getById.bind(cropCyclesCon
 router.get('/plot/:plotId', authenticate, cropCyclesController.getByPlot.bind(cropCyclesController));
 router.get('/:id/stage', authenticate, cropCyclesController.getCurrentStage.bind(cropCyclesController));
 router.patch('/:id', authenticate, cropCyclesController.update.bind(cropCyclesController));
+router.post('/:id/fertilizer', authenticate, cropCyclesController.generateFertilizer.bind(cropCyclesController));
 
 export default router;

@@ -108,6 +108,38 @@ class CropCyclesController {
         }
     }
 
+    async generateFertilizer(req: Request, res: Response, next: NextFunction) {
+        try {
+            const cycleId = req.params.id as string;
+
+            // Get current growth stage
+            const { stage } = await cropCyclesService.getCurrentStage(cycleId);
+            if (!stage) {
+                res.status(400).json({ error: 'No growth stage found for this cycle' });
+                return;
+            }
+
+            // Run the calculation
+            const { calculateFertilizerRecommendation } = await import('../../services/fertilizer-calculator');
+            const rec = await calculateFertilizerRecommendation(cycleId, stage.id);
+            res.status(201).json(rec);
+        } catch (error: any) {
+            if (error.message === 'CYCLE_NOT_FOUND') {
+                res.status(404).json({ error: 'Cycle not found' });
+                return;
+            }
+            if (error.message === 'NO_SOIL_DATA') {
+                res.status(400).json({ error: 'No soil data found for this plot' });
+                return;
+            }
+            if (error.message === 'NO_NPK_REQUIREMENTS') {
+                res.status(400).json({ error: 'No NPK requirements found for this stage' });
+                return;
+            }
+            next(error);
+        }
+    }
+
 }
 
 export default new CropCyclesController();
