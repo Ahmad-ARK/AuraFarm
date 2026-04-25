@@ -1,4 +1,5 @@
 import express from "express";
+import cors from 'cors';
 import logger from "./config/logger";
 import farmersRouter from "./modules/farmers/farmers.routes";
 import farmPlotsRouter from "./modules/farm-plots/farm-plots.routes";
@@ -10,6 +11,11 @@ import authRouter from './modules/auth/auth.routes.js';
 
 
 const app = express();
+
+app.use(cors({
+    origin: ['http://localhost:3000', 'https://aurafarm-production-1691.up.railway.app'],
+    credentials: true,
+}));
 
 app.use(express.json());
 
