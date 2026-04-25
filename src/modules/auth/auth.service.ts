@@ -13,7 +13,7 @@ class AuthService {
             where: { phoneNumber: data.phoneNumber },
         });
 
-        if (existing) throw new Error('PHONE_ALREADY_REGISTERED');
+        if (existing) throw Error('PHONE_ALREADY_REGISTERED');
 
         // Hash password — never store plain text
         const passwordHash = await bcrypt.hash(data.password, 12);
@@ -42,11 +42,11 @@ class AuthService {
         });
 
         if (!farmer || !farmer.passwordHash) {
-            throw new Error('INVALID_CREDENTIALS');
+            throw Error('INVALID_CREDENTIALS');
         }
 
         const passwordMatch = await bcrypt.compare(data.password, farmer.passwordHash);
-        if (!passwordMatch) throw new Error('INVALID_CREDENTIALS');
+        if (!passwordMatch) throw Error('INVALID_CREDENTIALS');
 
         logger.info(`Farmer logged in: ${farmer.id}`);
 
