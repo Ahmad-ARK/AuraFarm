@@ -173,6 +173,39 @@ class CropCyclesController {
         }
     }
 
+    async getAlertsByFarmer(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { default: prisma } = await import('../../config/database');
+            const alerts = await prisma.diseaseAlert.findMany({
+                where: {
+                    isDismissed: false,
+                    cycle: { plot: { farmerId: req.params.farmerId as string } },
+                },
+                include: {
+                    disease: true,
+                    cycle: { include: { plot: true } },
+                },
+                orderBy: { createdAt: 'desc' },
+            });
+            res.json(alerts);
+        } catch (error) {
+            next(error);
+        }
+    }
+
+    async dismissAlert(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { default: prisma } = await import('../../config/database');
+            const alert = await prisma.diseaseAlert.update({
+                where: { id: req.params.alertId as string },
+                data: { isDismissed: true },
+            });
+            res.json(alert);
+        } catch (error) {
+            next(error);
+        }
+    }
+
 }
 
 export default new CropCyclesController();

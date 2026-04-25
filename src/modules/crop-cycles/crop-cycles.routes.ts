@@ -12,5 +12,7 @@ router.get('/plot/:plotId', authenticate, cropCyclesController.getByPlot.bind(cr
 router.get('/:id/stage', authenticate, cropCyclesController.getCurrentStage.bind(cropCyclesController));
 router.patch('/:id', authenticate, cropCyclesController.update.bind(cropCyclesController));
 router.post('/:id/fertilizer', authenticate, cropCyclesController.generateFertilizer.bind(cropCyclesController));
+router.get('/farmer/:farmerId/alerts', authenticate, cropCyclesController.getAlertsByFarmer.bind(cropCyclesController));
+router.patch('/alerts/:alertId/dismiss', authenticate, cropCyclesController.dismissAlert.bind(cropCyclesController));
 
 export default router;
