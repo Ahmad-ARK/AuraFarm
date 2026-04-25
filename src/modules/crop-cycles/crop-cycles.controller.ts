@@ -119,10 +119,43 @@ class CropCyclesController {
                 return;
             }
 
-            // Run the calculation
+            // Ensure soil data exists before running calculation (4-tier fallback)
+            const { resolveSoilData } = await import('../../services/soil-fallback');
+            const { default: prisma } = await import('../../config/database');
+
+            const cycle = await prisma.cropCycle.findUnique({
+                where: { id: cycleId },
+                include: {
+                    plot: {
+                        include: { soilData: { where: { isActive: true } } }
+                    }
+                }
+            });
+
+            if (!cycle) {
+                res.status(404).json({ error: 'Cycle not found' });
+                return;
+            }
+
+            if (cycle.plot.soilData.length === 0) {
+                const soil = await resolveSoilData(
+                    cycle.plot.id,
+                    Number(cycle.plot.latitude),
+                    Number(cycle.plot.longitude),
+                    cycle.plot.district ?? null,
+                    cycle.plot.province ?? null,
+                );
+                if (!soil) {
+                    res.status(400).json({ error: 'Could not resolve soil data for this plot' });
+                    return;
+                }
+            }
+
+            // Run the fertilizer calculation
             const { calculateFertilizerRecommendation } = await import('../../services/fertilizer-calculator');
             const rec = await calculateFertilizerRecommendation(cycleId, stage.id);
             res.status(201).json(rec);
+
         } catch (error: any) {
             if (error.message === 'CYCLE_NOT_FOUND') {
                 res.status(404).json({ error: 'Cycle not found' });
