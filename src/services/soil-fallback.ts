@@ -108,6 +108,18 @@ export async function resolveSoilData(
         }
     }
 
-    logger.warn(`Soil data: all tiers failed for plot ${plotId}`);
-    return null;
+    // Tier 5 — Pakistan generic average (last resort)
+    const saved = await prisma.plotSoilData.create({
+        data: {
+            plotId,
+            dataSource: 'GENERIC_FALLBACK',
+            confidenceLevel: 'LOW',
+            ph: 7.8,
+            ecDsm: 1.0,
+            organicCarbonPct: 0.5,
+            isActive: true,
+        },
+    });
+    logger.warn(`Soil data: using Pakistan generic fallback for plot ${plotId}`);
+    return saved;
 }
