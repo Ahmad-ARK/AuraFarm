@@ -8,6 +8,7 @@ import { calculateFertilizerRecommendation } from "./services/fertilizer-calcula
 import cropCyclesService from './modules/crop-cycles/crop-cycles.service';
 import testRouter from './routes/test.routes';
 import authRouter from './modules/auth/auth.routes.js';
+import { getForecast } from './services/weather';
 
 
 const app = express();
@@ -25,6 +26,23 @@ app.use('/api/farm-plots', farmPlotsRouter);
 app.use('/api/crop-cycles', cropCyclesRouter);
 app.use('/test', testRouter);
 
+
+app.get('/api/weather', async (req, res, next) => {
+    try {
+        const lat = parseFloat(req.query.lat as string);
+        const lng = parseFloat(req.query.lng as string);
+
+        if (isNaN(lat) || isNaN(lng)) {
+            res.status(400).json({ error: 'lat and lng are required' });
+            return;
+        }
+
+        const forecast = await getForecast(lat, lng);
+        res.json(forecast);
+    } catch (error) {
+        next(error);
+    }
+});
 
 //Health check
 app.get('/health', (req, res) => {
