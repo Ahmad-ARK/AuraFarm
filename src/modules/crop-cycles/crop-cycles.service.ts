@@ -44,9 +44,12 @@ class CropCyclesService {
         });
     }
 
-    async getActiveCycles() {
+    async getActiveCycles(farmerId: string) {
         return prisma.cropCycle.findMany({
-            where: { status: 'ACTIVE' },
+            where: {
+                status: 'ACTIVE',
+                plot: { farmerId },  // only this farmer's cycles
+            },
             orderBy: { transplantDate: 'asc' },
             include: {
                 crop: true,
