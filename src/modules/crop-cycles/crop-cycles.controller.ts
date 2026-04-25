@@ -47,7 +47,7 @@ class CropCyclesController {
 
     async getActive(req: Request, res: Response, next: NextFunction) {
         try {
-            const farmerId = (req as any).farmer.farmerId;
+            const farmerId = (req as any).farmerId;
             const cycles = await cropCyclesService.getActiveCycles(farmerId);
             res.json(cycles);
         } catch (error) {
