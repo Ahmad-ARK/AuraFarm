@@ -14,7 +14,7 @@ import { getForecast } from './services/weather';
 const app = express();
 
 app.use(cors({
-    origin: ['http://localhost:3000', 'https://aurafarm-production-1691.up.railway.app'],
+    origin: ['http://localhost:3000', 'https://aurafarm-production-1691.up.railway.app', 'https://aurafarm-frontend.vercel.app'],
     credentials: true,
 }));
 
