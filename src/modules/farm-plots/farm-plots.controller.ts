@@ -85,6 +85,44 @@ class FarmPlotsController {
             next(error);
         }
     }
+
+    async addSoilData(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { default: prisma } = await import('../../config/database');
+            const plotId = req.params.id as string;
+
+            const { ph, ecDsm, organicCarbonPct, texture } = req.body;
+
+            if (!ph) {
+                res.status(400).json({ error: 'pH is required' });
+                return;
+            }
+
+            // Deactivate any existing active soil data for this plot
+            await prisma.plotSoilData.updateMany({
+                where: { plotId, isActive: true },
+                data: { isActive: false },
+            });
+
+            // Save new lab data as active
+            const soilData = await prisma.plotSoilData.create({
+                data: {
+                    plotId,
+                    dataSource: 'FARMER_LAB',
+                    confidenceLevel: 'HIGH',
+                    ph,
+                    ecDsm: ecDsm || null,
+                    organicCarbonPct: organicCarbonPct || null,
+                    texture: texture || null,
+                    isActive: true,
+                },
+            });
+
+            res.status(201).json(soilData);
+        } catch (error) {
+            next(error);
+        }
+    }
 }
 
 export default new FarmPlotsController();
