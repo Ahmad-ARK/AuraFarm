@@ -267,7 +267,10 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
     // Step 1
     const ctx = await loadContext(cycleId);
     const pH = Number(ctx.soil.ph);
-    const soilEC = Number(ctx.soil.ecDsm) || 0;
+    // If farmer didn't enter EC, use 0.8 as a safe Punjab default instead of 0
+    const soilEC = (ctx.soil.ecDsm !== null && ctx.soil.ecDsm !== undefined)
+        ? Number(ctx.soil.ecDsm)
+        : 0.8;
 
     // Step 2
     const baseNPK = await getBaseNPK(ctx.npkTier.id, stageId);

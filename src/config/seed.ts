@@ -265,26 +265,26 @@ async function main() {
     // ── NPK TIERS ─────────────────────────────────────────
     await prisma.npkTier.upsert({
         where: { id: 'TOMATO_COMMERCIAL' },
-        update: {},
+        update: { totalSeasonPKg: 33 },   // ← was update: {}
         create: {
             id: 'TOMATO_COMMERCIAL',
             cropId: 'TOMATO',
             label: 'Commercial High Yield',
             totalSeasonNKg: 100,
-            totalSeasonPKg: 75,
+            totalSeasonPKg: 33,           // ← was 75
             totalSeasonKKg: 60,
         },
     });
 
     await prisma.npkTier.upsert({
         where: { id: 'TOMATO_EXTENSION' },
-        update: {},
+        update: { totalSeasonPKg: 22 },   // ← was update: {}
         create: {
             id: 'TOMATO_EXTENSION',
             cropId: 'TOMATO',
             label: 'Extension Baseline',
             totalSeasonNKg: 70,
-            totalSeasonPKg: 50,
+            totalSeasonPKg: 22,           // ← was 50
             totalSeasonKKg: 40,
         },
     });
@@ -306,13 +306,13 @@ async function main() {
 
     const npkRequirements = [
         // stageNumber, tier,                 N,    P,    K
-        { stage: 1, tier: 'TOMATO_COMMERCIAL', n: 20, p: 45, k: 20 },
-        { stage: 2, tier: 'TOMATO_COMMERCIAL', n: 35, p: 20, k: 20 },
-        { stage: 3, tier: 'TOMATO_COMMERCIAL', n: 30, p: 10, k: 15 },
+        { stage: 1, tier: 'TOMATO_COMMERCIAL', n: 20, p: 20, k: 20 },
+        { stage: 2, tier: 'TOMATO_COMMERCIAL', n: 35, p: 9, k: 20 },
+        { stage: 3, tier: 'TOMATO_COMMERCIAL', n: 30, p: 4, k: 15 },
         { stage: 4, tier: 'TOMATO_COMMERCIAL', n: 15, p: 0, k: 5 },
-        { stage: 1, tier: 'TOMATO_EXTENSION', n: 15, p: 30, k: 15 },
-        { stage: 2, tier: 'TOMATO_EXTENSION', n: 25, p: 15, k: 15 },
-        { stage: 3, tier: 'TOMATO_EXTENSION', n: 20, p: 5, k: 10 },
+        { stage: 1, tier: 'TOMATO_EXTENSION', n: 15, p: 13, k: 15 },
+        { stage: 2, tier: 'TOMATO_EXTENSION', n: 25, p: 6, k: 15 },
+        { stage: 3, tier: 'TOMATO_EXTENSION', n: 20, p: 3, k: 10 },
         { stage: 4, tier: 'TOMATO_EXTENSION', n: 10, p: 0, k: 0 },
     ];
 
@@ -322,7 +322,7 @@ async function main() {
 
         await prisma.npkStageRequirement.upsert({
             where: { tierId_stageId: { tierId: req.tier, stageId } },
-            update: {},
+            update: { pElementalKg: req.p },   // ← was update: {}
             create: {
                 tierId: req.tier,
                 stageId,
