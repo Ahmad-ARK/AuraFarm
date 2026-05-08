@@ -252,6 +252,7 @@ async function convertToBags(
 
 
 // ── Main entry point ──────────────────────────────────────
+// ── Main entry point ──────────────────────────────────────
 export async function calculateFertilizerRecommendation(cycleId: string, stageId: string) {
     logger.info(`Fertilizer calculation started — cycle: ${cycleId}, stage: ${stageId}`);
 
@@ -261,10 +262,13 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
     const soilEC = (ctx.soil.ecDsm !== null && ctx.soil.ecDsm !== undefined)
         ? Number(ctx.soil.ecDsm)
         : 0.8;
+    const acres = Number(ctx.plot.areaAcres) || 1;
 
-    // Step 2
+    // Step 2 — scale base NPK by plot acreage
     const baseNPK = await getBaseNPK(ctx.npkTier.id, stageId);
-    let nBase = Number(baseNPK.nKg);
+    let nBase = Number(baseNPK.nKg) * acres;
+    const pBase = Number(baseNPK.pElementalKg) * acres;
+    const kBase = Number(baseNPK.kElementalKg) * acres;
 
     // Step 3 — rotation adjustment (only at stage 1)
     let rotationCredit = 0;
@@ -285,12 +289,12 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
     // Step 4
     const ecEffective = calculateEffectiveEC(soilEC, ctx.waterSource);
 
-    // Step 5
-    const pResult = applyPhosphorusPenalty(Number(baseNPK.pElementalKg), pH, ctx.crop);
-    const kResult = applyPotassiumPenalty(Number(baseNPK.kElementalKg), ecEffective, ctx.crop, ctx.waterSource);
+    // Step 5 — apply penalties using acreage-scaled base values
+    const pResult = applyPhosphorusPenalty(pBase, pH, ctx.crop);
+    const kResult = applyPotassiumPenalty(kBase, ecEffective, ctx.crop, ctx.waterSource);
     const nResult = applyNitrogenReduction(nBase, ecEffective, ctx.crop, ctx.waterSource);
 
-    logger.info(`Penalties — N: ×${nResult.multiplier.toFixed(2)}, P: ×${pResult.multiplier.toFixed(2)}, K: ×${kResult.multiplier.toFixed(2)}`);
+    logger.info(`Acres: ${acres} — Penalties — N: ×${nResult.multiplier.toFixed(2)}, P: ×${pResult.multiplier.toFixed(2)}, K: ×${kResult.multiplier.toFixed(2)}`);
 
     // Step 6: K source selection
     const kSource = selectKSource(ecEffective, ctx.waterSource);
