@@ -218,19 +218,32 @@ async function convertToBags(
             });
         }
     } else {
-        // NITROPHOS_ROUTE — for alkaline soils (pH > 7.8)
+        // NITROPHOS_ROUTE — size by P requirement only
         const NP = await getFert('NITROPHOS');
-        const npBags = Math.ceil(Math.max(
-            pAdj / Number(NP.pElementalKgPerBag!),
-            nAdj / Number(NP.nKgPerBag!)
-        ));
+        const npBags = Math.ceil(pAdj / Number(NP.pElementalKgPerBag!));
+        const nFromNP = npBags * Number(NP.nKgPerBag!);
+
         bags.push({
             fertilizerId: 'NITROPHOS',
             bagsRequired: npBags,
             kgTotal: npBags * NP.bagWeightKg,
-            applicationTiming: 'Basal + top-dress split',
+            applicationTiming: 'Basal (at transplant)',
             purpose: 'NP',
         });
+
+        // If Nitrophos didn't cover all the N, top up with Urea
+        const nRemaining = Math.max(0, nAdj - nFromNP);
+        if (nRemaining > 0) {
+            const UREA = await getFert('UREA');
+            const ureaBags = Math.ceil(nRemaining / Number(UREA.nKgPerBag));
+            bags.push({
+                fertilizerId: 'UREA',
+                bagsRequired: ureaBags,
+                kgTotal: ureaBags * UREA.bagWeightKg,
+                applicationTiming: 'Split: 50% at 2 weeks, 50% at 5 weeks',
+                purpose: 'N',
+            });
+        }
     }
 
     // Potassium
