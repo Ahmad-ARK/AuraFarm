@@ -123,10 +123,7 @@ function applyPotassiumPenalty(kBase: number, ecEffective: number, crop: any, wa
         multiplier = Math.min(1 + lambda * (ecEffective - trigger), cap);
     }
 
-    // Apply water source K modifier (NEW — was ignored in old project)
     const kModifier = waterSource ? Number(waterSource.kModifier) : 1.0;
-
-    // Apply K credit from irrigation water (NEW — was ignored in old project)
     const kCredit = waterSource ? Number(waterSource.kCreditKgPerAcreSeason) : 0;
     const kAfterCredit = Math.max(0, kBase - kCredit);
 
@@ -147,7 +144,6 @@ function applyNitrogenReduction(nBase: number, ecEffective: number, crop: any, w
         multiplier = Math.max(0, 1 - reductionFactor * (ecEffective - trigger));
     }
 
-    // Apply water source N modifier (NEW — was ignored in old project)
     const nModifier = waterSource ? Number(waterSource.nModifier) : 1.0;
 
     return {
@@ -157,10 +153,6 @@ function applyNitrogenReduction(nBase: number, ecEffective: number, crop: any, w
 }
 
 
-function determineFertilizerRoute(pH: number): string {
-    return pH > 7.8 ? 'NITROPHOS_ROUTE' : 'DAP_ROUTE';
-}
-
 function selectKSource(ecEffective: number, waterSource: any): string {
     if (ecEffective > 1.5) return 'SOP';
     if (waterSource?.mopProhibited) return 'SOP';
@@ -169,12 +161,11 @@ function selectKSource(ecEffective: number, waterSource: any): string {
 }
 
 
-
 async function convertToBags(
     nAdj: number,
     pAdj: number,
     kAdj: number,
-    route: string,
+    pH: number,
     kSource: string,
     waterSource: any
 ) {
@@ -192,48 +183,36 @@ async function convertToBags(
         return f;
     };
 
-    if (route === 'DAP_ROUTE') {
-        const DAP = await getFert('DAP');
-        const dapBags = Math.ceil(pAdj / Number(DAP.pElementalKgPerBag));
-        const nFromDAP = dapBags * Number(DAP.nKgPerBag);
+    // Step 1: Always use DAP for Phosphorus (works across all pH ranges)
+    const DAP = await getFert('DAP');
+    const dapBags = Math.ceil(pAdj / Number(DAP.pElementalKgPerBag));
+    const nFromDAP = dapBags * Number(DAP.nKgPerBag);
 
-        bags.push({
-            fertilizerId: 'DAP',
-            bagsRequired: dapBags,
-            kgTotal: dapBags * DAP.bagWeightKg,
-            applicationTiming: 'Basal (at transplant)',
-            purpose: 'P',
-        });
+    bags.push({
+        fertilizerId: 'DAP',
+        bagsRequired: dapBags,
+        kgTotal: dapBags * DAP.bagWeightKg,
+        applicationTiming: 'Basal (at transplant)',
+        purpose: 'P',
+    });
 
-        const nRemaining = Math.max(0, nAdj - nFromDAP);
-        if (nRemaining > 0) {
-            const UREA = await getFert('UREA');
-            const ureaBags = Math.ceil(nRemaining / Number(UREA.nKgPerBag));
+    // Step 2: Cover remaining N after DAP contribution
+    const nRemaining = Math.max(0, nAdj - nFromDAP);
+    if (nRemaining > 0) {
+        if (pH > 7.8) {
+            // Alkaline soil: Nitrophos for N top-up
+            // Ammonium form temporarily acidifies rhizosphere, improving nutrient uptake
+            const NP = await getFert('NITROPHOS');
+            const npBags = Math.ceil(nRemaining / Number(NP.nKgPerBag));
             bags.push({
-                fertilizerId: 'UREA',
-                bagsRequired: ureaBags,
-                kgTotal: ureaBags * UREA.bagWeightKg,
+                fertilizerId: 'NITROPHOS',
+                bagsRequired: npBags,
+                kgTotal: npBags * NP.bagWeightKg,
                 applicationTiming: 'Split: 50% at 2 weeks, 50% at 5 weeks',
                 purpose: 'N',
             });
-        }
-    } else {
-        // NITROPHOS_ROUTE — size by P requirement only
-        const NP = await getFert('NITROPHOS');
-        const npBags = Math.ceil(pAdj / Number(NP.pElementalKgPerBag!));
-        const nFromNP = npBags * Number(NP.nKgPerBag!);
-
-        bags.push({
-            fertilizerId: 'NITROPHOS',
-            bagsRequired: npBags,
-            kgTotal: npBags * NP.bagWeightKg,
-            applicationTiming: 'Basal (at transplant)',
-            purpose: 'NP',
-        });
-
-        // If Nitrophos didn't cover all the N, top up with Urea
-        const nRemaining = Math.max(0, nAdj - nFromNP);
-        if (nRemaining > 0) {
+        } else {
+            // Neutral/acidic soil: Urea for N top-up
             const UREA = await getFert('UREA');
             const ureaBags = Math.ceil(nRemaining / Number(UREA.nKgPerBag));
             bags.push({
@@ -246,7 +225,7 @@ async function convertToBags(
         }
     }
 
-    // Potassium
+    // Step 3: Potassium
     const Kfert = await getFert(kSource);
     const kBags = Math.ceil(kAdj / Number(Kfert.kElementalKgPerBag));
     bags.push({
@@ -257,7 +236,7 @@ async function convertToBags(
         purpose: 'K',
     });
 
-    // Gypsum recommendation (NEW — from water source, was ignored before)
+    // Step 4: Gypsum if water source requires it
     if (waterSource && waterSource.gypsumKgPerAcre > 0) {
         bags.push({
             fertilizerId: 'GYPSUM',
@@ -272,7 +251,6 @@ async function convertToBags(
 }
 
 
-
 // ── Main entry point ──────────────────────────────────────
 export async function calculateFertilizerRecommendation(cycleId: string, stageId: string) {
     logger.info(`Fertilizer calculation started — cycle: ${cycleId}, stage: ${stageId}`);
@@ -280,7 +258,6 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
     // Step 1
     const ctx = await loadContext(cycleId);
     const pH = Number(ctx.soil.ph);
-    // If farmer didn't enter EC, use 0.8 as a safe Punjab default instead of 0
     const soilEC = (ctx.soil.ecDsm !== null && ctx.soil.ecDsm !== undefined)
         ? Number(ctx.soil.ecDsm)
         : 0.8;
@@ -315,17 +292,16 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
 
     logger.info(`Penalties — N: ×${nResult.multiplier.toFixed(2)}, P: ×${pResult.multiplier.toFixed(2)}, K: ×${kResult.multiplier.toFixed(2)}`);
 
-    // Step 6 + 7
-    const route = determineFertilizerRoute(pH);
+    // Step 6: K source selection
     const kSource = selectKSource(ecEffective, ctx.waterSource);
 
-    // Step 8
+    // Step 7: Convert to fertilizer bags
     const bags = await convertToBags(
         nResult.adjusted, pResult.adjusted, kResult.adjusted,
-        route, kSource, ctx.waterSource
+        pH, kSource, ctx.waterSource
     );
 
-    // Save to database
+    // Step 8: Save to database
     const rec = await prisma.fertilizerRec.create({
         data: {
             cycleId,
@@ -339,7 +315,7 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
             kAdjKg: kResult.adjusted,
             gypsumKgRecommended: ctx.waterSource?.gypsumKgPerAcre ?? 0,
             sulphurKgRecommended: ctx.waterSource?.sulphurKgPerAcre ?? 0,
-            fertilizerRoute: route,
+            fertilizerRoute: pH > 7.8 ? 'DAP_NITROPHOS' : 'DAP_UREA',
             kSourceId: kSource,
             items: {
                 create: bags,
