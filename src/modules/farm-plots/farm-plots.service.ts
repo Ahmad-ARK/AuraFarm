@@ -71,7 +71,11 @@ class FarmPlotsService {
         return prisma.farmPlot.findMany({
             where: { farmerId },
             orderBy: { createdAt: 'desc' },
-            include: { region: true, farmingType: true },
+            include: {
+                region: true,
+                farmingType: true,
+                soilData: { where: { isActive: true }, select: { id: true } },
+            },
         });
     }
 

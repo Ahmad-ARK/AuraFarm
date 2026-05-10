@@ -458,6 +458,7 @@ model CropCycle {
   fertRecs            FertilizerRec[]
   diseaseAlerts       DiseaseAlert[]
   dsvAccumulation     DsvAccumulation[]
+  leafScans           LeafScan[]
 
   @@map("crop_cycles")
 }
@@ -564,6 +565,19 @@ model DsvAccumulation {
 
   @@unique([cycleId, asOfDate])
   @@map("dsv_accumulation")
+}
+
+
+model LeafScan {
+  id          String    @id @default(uuid())
+  cycleId     String
+  cycle       CropCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  prediction  String
+  confidence  Decimal   @db.Decimal(5, 2)
+  imageNote   String?
+  scannedAt   DateTime  @default(now())
+
+  @@map("leaf_scans")
 }
 
 
