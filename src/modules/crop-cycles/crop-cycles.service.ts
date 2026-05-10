@@ -9,11 +9,17 @@ class CropCyclesService {
         if (!plot) throw new Error('PLOT_NOT_FOUND');
 
         const crop = await prisma.crop.findUnique({ where: { id: data.cropId } });
-        if (!crop) throw new Error('CROP_NOT _FOUND');
+        if (!crop) throw new Error('CROP_NOT_FOUND');
 
         const npkTier = await prisma.npkTier.findUnique({ where: { id: data.npkTierId } });
         if (!npkTier) throw new Error('NPK_TIER_NOT_FOUND');
         if (npkTier.cropId !== data.cropId) throw new Error('NPK_TIER_CROP_MISMATCH');
+
+        // Block starting a new cycle if this plot already has one active
+        const existingActive = await prisma.cropCycle.findFirst({
+            where: { plotId: data.plotId, status: 'ACTIVE' },
+        });
+        if (existingActive) throw new Error('PLOT_ALREADY_HAS_ACTIVE_CYCLE');
 
         const cycle = await prisma.cropCycle.create({
             data: {
@@ -125,6 +131,23 @@ class CropCyclesService {
         return updated;
     }
 
+
+    async completeCycle(id: string) {
+        const cycle = await prisma.cropCycle.findUnique({ where: { id } });
+        if (!cycle) throw new Error('CYCLE_NOT_FOUND');
+        if (cycle.status !== 'ACTIVE') throw new Error('CYCLE_NOT_ACTIVE');
+
+        const updated = await prisma.cropCycle.update({
+            where: { id },
+            data: {
+                status: 'COMPLETED',
+                actualHarvestDate: new Date(),
+            },
+        });
+
+        logger.info(`Crop cycle completed: ${id}`);
+        return updated;
+    }
 
     async getCurrentStage(cycleId: string) {
         const cycle = await prisma.cropCycle.findUnique({

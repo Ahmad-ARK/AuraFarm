@@ -31,6 +31,10 @@ class CropCyclesController {
                 res.status(400).json({ error: 'NPK tier does not belong to this crop' });
                 return;
             }
+            if (error.message === 'PLOT_ALREADY_HAS_ACTIVE_CYCLE') {
+                res.status(409).json({ error: 'This plot already has an active crop cycle. End the current cycle before starting a new one.' });
+                return;
+            }
             next(error);
         }
     }
@@ -168,6 +172,23 @@ class CropCyclesController {
             }
             if (error.message === 'NO_NPK_REQUIREMENTS') {
                 res.status(400).json({ error: 'No NPK requirements found for this stage' });
+                return;
+            }
+            next(error);
+        }
+    }
+
+    async complete(req: Request, res: Response, next: NextFunction) {
+        try {
+            const cycle = await cropCyclesService.completeCycle(req.params.id as string);
+            res.json(cycle);
+        } catch (error: any) {
+            if (error.message === 'CYCLE_NOT_FOUND') {
+                res.status(404).json({ error: 'Cycle not found' });
+                return;
+            }
+            if (error.message === 'CYCLE_NOT_ACTIVE') {
+                res.status(400).json({ error: 'Cycle is already completed' });
                 return;
             }
             next(error);
