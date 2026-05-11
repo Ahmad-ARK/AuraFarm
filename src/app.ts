@@ -16,7 +16,14 @@ import diseaseRoutes from './modules/disease/disease.routes';
 const app = express();
 
 app.use(cors({
-    origin: ['http://localhost:3000', 'https://aurafarm-production-1691.up.railway.app', 'https://aurafarm-frontend.vercel.app'],
+    origin: [
+        'http://localhost:3000',
+        'https://aurafarm-production-1691.up.railway.app',
+        'https://aurafarm-frontend.vercel.app',
+        'capacitor://localhost',   // Android Capacitor app
+        'https://localhost',       // iOS Capacitor app
+        'http://localhost',        // Android debug WebView
+    ],
     credentials: true,
 }));
 
