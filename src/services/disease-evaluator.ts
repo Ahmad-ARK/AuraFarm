@@ -116,6 +116,8 @@ export async function evaluateDiseaseRisk(
 
         logger.info(`Disease alert created: ${alertLevel} — ${trigger.diseaseId}`);
         alerts.push(alert);
+        // Prevent a second trigger for the same disease in this same evaluation run
+        recentDiseaseIds.push(trigger.diseaseId);
     }
 
     logger.info(`Disease evaluation complete — ${alerts.length} alert(s) created`);
