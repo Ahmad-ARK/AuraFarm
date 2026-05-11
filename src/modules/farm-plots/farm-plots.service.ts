@@ -75,6 +75,11 @@ class FarmPlotsService {
                 region: true,
                 farmingType: true,
                 soilData: { where: { isActive: true }, select: { id: true } },
+                cycles: {
+                    where: { status: 'ACTIVE' },
+                    select: { id: true, transplantDate: true },
+                    take: 1,
+                },
             },
         });
     }
