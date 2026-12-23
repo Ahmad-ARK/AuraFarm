@@ -26,8 +26,8 @@ async function getAlertLevel(
 
     const base = mapping?.defaultAlertLevel ?? 'WARNING';
 
-    // Escalate if risk multiplier is high
-    if (riskMultiplier >= 1.5 && base === 'HIGH') return 'CRITICAL';
+    // Escalate if risk multiplier is elevated inside tunnels
+    if (riskMultiplier >= 1.35 && base === 'HIGH') return 'CRITICAL';
     if (riskMultiplier >= 1.3 && base === 'WARNING') return 'HIGH';
 
     return base;
@@ -38,14 +38,20 @@ export async function evaluateDiseaseRisk(
     cycleId: string,
     cropId: string,
     currentStageNumber: number,
-    adjustedForecast: any[]
+    adjustedForecast: any[],
+    tunnelTypeId: string = 'OPEN_FIELD'
 ) {
     logger.info(`Disease evaluation started — cycle: ${cycleId}`);
 
     const alerts = [];
 
-    // Get all disease triggers
+    // Get disease triggers mapped to this crop only
     const triggers = await prisma.diseaseWeatherTrigger.findMany({
+        where: {
+            disease: {
+                cropMap: { some: { cropId } },
+            },
+        },
         include: { disease: true },
     });
 
@@ -90,9 +96,14 @@ export async function evaluateDiseaseRisk(
 
         if (!triggerDay) continue;
 
-        // Get tunnel risk multiplier
-        const tunnelAdj = await prisma.diseaseTunnelAdjustment.findFirst({
-            where: { diseaseId: trigger.diseaseId },
+        // Get tunnel risk multiplier for this plot's tunnel type
+        const tunnelAdj = await prisma.diseaseTunnelAdjustment.findUnique({
+            where: {
+                diseaseId_tunnelTypeId: {
+                    diseaseId: trigger.diseaseId,
+                    tunnelTypeId,
+                },
+            },
         });
         const riskMultiplier = tunnelAdj ? Number(tunnelAdj.riskMultiplier) : 1.0;
 

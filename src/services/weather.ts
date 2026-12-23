@@ -46,7 +46,11 @@ function parseForecastResponse(data: any): DailyForecast[] {
     const grouped: Record<string, { temps: number[]; humidity: number[]; rainfall: number; wind: number[] }> = {};
 
     for (const item of data.list) {
-        const date = item.dt_txt.split(' ')[0];
+        // Group slices by Pakistan Standard Time (UTC+5) date
+        const pktMs = item.dt
+            ? (item.dt * 1000) + (5 * 60 * 60 * 1000)
+            : new Date(item.dt_txt.replace(' ', 'T') + 'Z').getTime() + (5 * 60 * 60 * 1000);
+        const date = new Date(pktMs).toISOString().split('T')[0];
 
         if (!grouped[date]) {
             grouped[date] = { temps: [], humidity: [], rainfall: 0, wind: [] };
@@ -58,7 +62,10 @@ function parseForecastResponse(data: any): DailyForecast[] {
         grouped[date].wind.push(item.wind.speed);
     }
 
-    return Object.keys(grouped).slice(0, 7).map(date => {
+    const dates = Object.keys(grouped).slice(0, 7);
+    const validDates = dates.filter((date, idx) => idx === 0 || grouped[date].temps.length >= 3);
+
+    return validDates.map(date => {
         const day = grouped[date];
         const tempAvg = day.temps.reduce((a, b) => a + b, 0) / day.temps.length;
 

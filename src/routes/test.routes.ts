@@ -85,7 +85,8 @@ router.post('/disease/:cycleId', async (req, res, next) => {
             cycleId,
             cycle.cropId,
             stage.stageNumber,
-            adjustedForecast
+            adjustedForecast,
+            cycle.plot.farmingTypeId
         );
 
         res.json({
@@ -135,7 +136,8 @@ router.post('/disease/:cycleId/force-late-blight', async (req, res, next) => {
             cycleId,
             cycle.cropId,
             2,  // Flowering stage
-            forcedForecast
+            forcedForecast,
+            cycle.plot.farmingTypeId
         );
 
         res.json({ alertsCreated: alerts.length, alerts });

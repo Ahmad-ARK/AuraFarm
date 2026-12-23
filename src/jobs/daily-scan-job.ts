@@ -72,7 +72,8 @@ async function processCycle(cycle: any) {
             cycleId,
             cycle.cropId,
             currentStage.stageNumber,
-            adjustedForecast
+            adjustedForecast,
+            cycle.plot.farmingTypeId
         );
 
         logger.info(`Cycle ${cycleId} processed successfully`);
@@ -119,7 +120,7 @@ export function startDailyScanJob() {
         timezone: 'Asia/Karachi',
     });
 
-    logger.info('Daily scan job scheduled — runs at 6:00 AM PKT');
+    logger.info('Daily scan job scheduled — runs at 1:00 AM PKT');
 }
 
 //manual triggering from test routes

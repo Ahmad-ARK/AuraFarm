@@ -13,7 +13,7 @@ export const createFarmPlotSchema = z.object({
     irrigationEcDsm: z.number().min(0).max(20).optional(),
 });
 
-export const updateFarmPlotSchema = createFarmPlotSchema.partial();
+export const updateFarmPlotSchema = createFarmPlotSchema.omit({ farmerId: true }).partial();
 
 export type CreateFarmPlotInput = z.infer<typeof createFarmPlotSchema>;
 export type UpdateFarmPlotInput = z.infer<typeof updateFarmPlotSchema>;

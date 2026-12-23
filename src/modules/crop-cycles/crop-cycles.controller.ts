@@ -149,6 +149,7 @@ class CropCyclesController {
                     Number(cycle.plot.longitude),
                     cycle.plot.district ?? null,
                     cycle.plot.province ?? null,
+                    cycle.plot.regionId ?? null,
                 );
                 if (!soil) {
                     res.status(400).json({ error: 'Could not resolve soil data for this plot' });
