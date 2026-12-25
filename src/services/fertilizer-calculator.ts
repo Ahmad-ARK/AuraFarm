@@ -110,14 +110,15 @@ function calculateEffectiveEC(
 }
 
 
-// Formula: P_adj = P_base * (1 + kappa * (pH - trigger)²)
+// Formula: P_adj = P_base * min(1 + kappa * (pH - trigger)², 1.80)
 function applyPhosphorusPenalty(pBase: number, pH: number, crop: any): NPKResult {
     const trigger = Number(crop.phPenaltyTrigger);
     const kappa = Number(crop.phPenaltyKappa);
+    const P_PENALTY_CAP = 1.80;
 
     let multiplier = 1.0;
     if (pH > trigger) {
-        multiplier = 1 + kappa * Math.pow(pH - trigger, 2);
+        multiplier = Math.min(1 + kappa * Math.pow(pH - trigger, 2), P_PENALTY_CAP);
     }
 
     return { adjusted: pBase * multiplier, multiplier };
@@ -182,11 +183,27 @@ function selectKSource(ecEffective: number, waterSource: any): string {
 }
 
 
+function roundTenth(value: number): number {
+    return Math.round(value * 10) / 10;
+}
+
+function roundPrimaryBags(exactBags: number): number {
+    if (exactBags <= 0) return 0;
+    return Math.max(0.1, roundTenth(exactBags));
+}
+
+function roundBackfillBags(exactBags: number): number {
+    if (exactBags <= 0) return 0;
+    return roundTenth(exactBags);
+}
+
+
 async function convertToBags(
     nAdj: number,
     pAdj: number,
     kAdj: number,
     pH: number,
+    ecEffective: number,
     kSource: string,
     waterSource: any,
     acres: number,
@@ -209,88 +226,161 @@ async function convertToBags(
     const DAP = await getFert('DAP');
     const NP = await getFert('NITROPHOS');
     const UREA = await getFert('UREA');
+    const CAN = await prisma.commercialFertilizer.findUnique({ where: { id: 'CAN' } });
+    const SSP = await prisma.commercialFertilizer.findUnique({ where: { id: 'SSP' } });
 
-    if (pH > 7.8 && pAdj > 0) {
-        const dapN = Number(DAP.nKgPerBag);
-        const dapP = Number(DAP.pElementalKgPerBag);
-        const npN = Number(NP.nKgPerBag);
-        const npP = Number(NP.pElementalKgPerBag);
+    const dapN = Number(DAP.nKgPerBag);
+    const dapP = Number(DAP.pElementalKgPerBag);
+    const npN = Number(NP.nKgPerBag);
+    const npP = Number(NP.pElementalKgPerBag);
 
-        // Solve 2x2 linear balance (DAP + Nitrophos) so DAP's N contribution isn't ignored
+    const useCanTopDress =
+        Boolean(CAN) &&
+        stageNumber === 2 &&
+        (ecEffective > 2.0 ||
+            waterSource?.id === 'TUBEWELL' ||
+            waterSource?.id === 'BRACKISH' ||
+            Boolean(waterSource?.mopProhibited));
+    const topDressFert = useCanTopDress && CAN ? CAN : UREA;
+    const topDressId = useCanTopDress && CAN ? 'CAN' : 'UREA';
+    const topDressTiming = useCanTopDress && CAN
+        ? 'Split: 50% at flowering start, 50% at fruit set (supplies Ca against Blossom End Rot)'
+        : 'Split: 50% at 2 weeks, 50% at 5 weeks';
+    const topDressPurpose = useCanTopDress && CAN ? 'N + Ca' : 'N';
+
+    if (pH > 7.8 && pAdj > 0 && !useCanTopDress) {
+        // Solve 2x2 linear balance (DAP + Nitrophos) with 0.1-bag (5 kg dhari) precision
         const det = (dapP * npN) - (dapN * npP); // 10.35*13 - 9*3.15 = 106.2
         const npExact = det > 0 ? Math.max(0, ((dapP * nAdj) - (dapN * pAdj)) / det) : 0;
-        const npBags = Math.min(Math.floor(pAdj / npP), Math.round(npExact));
+        const maxNpByP = Math.floor((pAdj / npP) * 10) / 10;
+        const maxNpByN = nAdj > 0 ? Math.floor(((nAdj * 1.10) / npN) * 10) / 10 : 0;
+        const npBags = Math.min(maxNpByP, maxNpByN, roundTenth(npExact));
 
         if (npBags > 0) {
             bags.push({
                 fertilizerId: 'NITROPHOS',
                 bagsRequired: npBags,
-                kgTotal: npBags * NP.bagWeightKg,
+                kgTotal: roundTenth(npBags * NP.bagWeightKg),
                 applicationTiming: 'Split: basal + 3 weeks',
                 purpose: 'NP',
             });
         }
 
         const pRemaining = Math.max(0, pAdj - npBags * npP);
-        const dapBags = pRemaining > 0 ? Math.ceil(pRemaining / dapP) : 0;
+        const nAfterNP = npBags * npN;
+
+        const dapBagsWanted = pRemaining > 0
+            ? (npBags > 0 ? roundBackfillBags(pRemaining / dapP) : roundPrimaryBags(pRemaining / dapP))
+            : 0;
+        const maxDapByN = SSP
+            ? Math.max(0, roundTenth(Math.max(0, (nAdj * 1.15) - nAfterNP) / dapN))
+            : dapBagsWanted;
+        const dapBags = Math.min(dapBagsWanted, maxDapByN);
+
         if (dapBags > 0) {
             bags.push({
                 fertilizerId: 'DAP',
                 bagsRequired: dapBags,
-                kgTotal: dapBags * DAP.bagWeightKg,
+                kgTotal: roundTenth(dapBags * DAP.bagWeightKg),
                 applicationTiming: 'Basal (at transplant)',
                 purpose: 'P',
             });
         }
 
-        const nDelivered = (npBags * npN) + (dapBags * dapN);
+        const pAfterDap = Math.max(0, pRemaining - dapBags * dapP);
+        if (SSP && pAfterDap > 0) {
+            const sspP = Number(SSP.pElementalKgPerBag);
+            const sspBags = (npBags === 0 && dapBags === 0)
+                ? roundPrimaryBags(pAfterDap / sspP)
+                : roundBackfillBags(pAfterDap / sspP);
+            if (sspBags > 0) {
+                bags.push({
+                    fertilizerId: 'SSP',
+                    bagsRequired: sspBags,
+                    kgTotal: roundTenth(sspBags * SSP.bagWeightKg),
+                    applicationTiming: 'Basal (zero-N phosphorus backfill)',
+                    purpose: 'P',
+                });
+            }
+        }
+
+        const nDelivered = nAfterNP + (dapBags * dapN);
         const nRemaining = Math.max(0, nAdj - nDelivered);
-        const ureaBags = nRemaining > 0 ? Math.ceil(nRemaining / Number(UREA.nKgPerBag)) : 0;
-        if (ureaBags > 0) {
+        const topBags = (npBags === 0 && dapBags === 0)
+            ? roundPrimaryBags(nRemaining / Number(topDressFert.nKgPerBag))
+            : roundBackfillBags(nRemaining / Number(topDressFert.nKgPerBag));
+        if (topBags > 0) {
             bags.push({
-                fertilizerId: 'UREA',
-                bagsRequired: ureaBags,
-                kgTotal: ureaBags * UREA.bagWeightKg,
-                applicationTiming: 'Split: 50% at 2 weeks, 50% at 5 weeks',
-                purpose: 'N',
+                fertilizerId: topDressId,
+                bagsRequired: topBags,
+                kgTotal: roundTenth(topBags * topDressFert.bagWeightKg),
+                applicationTiming: topDressTiming,
+                purpose: topDressPurpose,
             });
         }
     } else {
-        // Neutral/acidic soil OR pure-N stage (pAdj === 0)
-        const dapBags = pAdj > 0 ? Math.ceil(pAdj / Number(DAP.pElementalKgPerBag)) : 0;
-        const nFromDAP = dapBags * Number(DAP.nKgPerBag);
+        // Neutral/acidic soil, pure-N stage (pAdj === 0), or Stage-2 CAN BER-prevention route
+        let dapBags = 0;
+        if (pAdj > 0) {
+            const nBudgetForDap = useCanTopDress ? nAdj * 0.65 : nAdj * 1.15;
+            const dapBagsWanted = roundPrimaryBags(pAdj / dapP);
+            const maxDapByN = SSP
+                ? Math.max(0, roundTenth(nBudgetForDap / dapN))
+                : dapBagsWanted;
+            dapBags = Math.min(dapBagsWanted, maxDapByN);
 
-        if (dapBags > 0) {
-            bags.push({
-                fertilizerId: 'DAP',
-                bagsRequired: dapBags,
-                kgTotal: dapBags * DAP.bagWeightKg,
-                applicationTiming: 'Basal (at transplant)',
-                purpose: 'P',
-            });
+            if (dapBags > 0) {
+                bags.push({
+                    fertilizerId: 'DAP',
+                    bagsRequired: dapBags,
+                    kgTotal: roundTenth(dapBags * DAP.bagWeightKg),
+                    applicationTiming: 'Basal (at transplant)',
+                    purpose: 'P',
+                });
+            }
+
+            const pAfterDap = Math.max(0, pAdj - dapBags * dapP);
+            if (SSP && pAfterDap > 0) {
+                const sspP = Number(SSP.pElementalKgPerBag);
+                const sspBags = dapBags === 0
+                    ? roundPrimaryBags(pAfterDap / sspP)
+                    : roundBackfillBags(pAfterDap / sspP);
+                if (sspBags > 0) {
+                    bags.push({
+                        fertilizerId: 'SSP',
+                        bagsRequired: sspBags,
+                        kgTotal: roundTenth(sspBags * SSP.bagWeightKg),
+                        applicationTiming: 'Basal (zero-N phosphorus backfill)',
+                        purpose: 'P',
+                    });
+                }
+            }
         }
 
+        const nFromDAP = dapBags * dapN;
         const nRemaining = Math.max(0, nAdj - nFromDAP);
-        const ureaBags = nRemaining > 0 ? Math.ceil(nRemaining / Number(UREA.nKgPerBag)) : 0;
-        if (ureaBags > 0) {
+        const topBags = dapBags === 0
+            ? roundPrimaryBags(nRemaining / Number(topDressFert.nKgPerBag))
+            : roundBackfillBags(nRemaining / Number(topDressFert.nKgPerBag));
+        if (topBags > 0) {
             bags.push({
-                fertilizerId: 'UREA',
-                bagsRequired: ureaBags,
-                kgTotal: ureaBags * UREA.bagWeightKg,
-                applicationTiming: 'Split: 50% at 2 weeks, 50% at 5 weeks',
-                purpose: 'N',
+                fertilizerId: topDressId,
+                bagsRequired: topBags,
+                kgTotal: roundTenth(topBags * topDressFert.bagWeightKg),
+                applicationTiming: topDressTiming,
+                purpose: topDressPurpose,
             });
         }
     }
 
-    // Potassium (skip 0-bag rows)
+    // Potassium (skip 0-bag rows; 0.1-bag / 5 kg precision)
     const Kfert = await getFert(kSource);
-    const kBags = kAdj > 0 ? Math.ceil(kAdj / Number(Kfert.kElementalKgPerBag)) : 0;
+    const kBags = kAdj > 0 ? roundPrimaryBags(kAdj / Number(Kfert.kElementalKgPerBag)) : 0;
     if (kBags > 0) {
         bags.push({
             fertilizerId: kSource,
             bagsRequired: kBags,
-            kgTotal: kBags * Kfert.bagWeightKg,
+            kgTotal: roundTenth(kBags * Kfert.bagWeightKg),
             applicationTiming: 'Split: basal + top-dress',
             purpose: 'K',
         });
@@ -303,8 +393,8 @@ async function convertToBags(
         const bagWeight = GYPSUM.bagWeightKg || 50;
         bags.push({
             fertilizerId: 'GYPSUM',
-            bagsRequired: Math.ceil(gypsumKg / bagWeight),
-            kgTotal: gypsumKg,
+            bagsRequired: roundPrimaryBags(gypsumKg / bagWeight),
+            kgTotal: roundTenth(gypsumKg),
             applicationTiming: 'Before transplant',
             purpose: 'GYPSUM',
         });
@@ -342,7 +432,7 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
         const rotation = await applyRotationAdjustment(
             nBase,
             ctx.cycle.previousCropId,
-            ctx.cycle.stubbleIncorporated ?? false,
+            ctx.cycle.stubbleIncorporated ?? true,
             acres
         );
         nBase = rotation.nAdjusted;
@@ -375,6 +465,7 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
         pResult.adjusted,
         kResult.adjusted,
         pH,
+        ecEffective,
         kSource,
         ctx.waterSource,
         acres,
@@ -406,7 +497,9 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
             kAdjKg: kResult.adjusted,
             gypsumKgRecommended,
             sulphurKgRecommended,
-            fertilizerRoute: (pH > 7.8 && pResult.adjusted > 0) ? 'NITROPHOS_DAP_UREA' : 'DAP_UREA',
+            fertilizerRoute: (stageNumber === 2 && (ecEffective > 2.0 || ctx.waterSource?.id === 'TUBEWELL' || ctx.waterSource?.id === 'BRACKISH' || Boolean(ctx.waterSource?.mopProhibited)))
+                ? 'DAP_CAN_BER'
+                : ((pH > 7.8 && pResult.adjusted > 0) ? 'NITROPHOS_DAP_UREA' : 'DAP_UREA'),
             kSourceId: kSource,
             items: {
                 create: bags,

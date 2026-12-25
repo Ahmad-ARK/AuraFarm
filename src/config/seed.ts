@@ -324,13 +324,23 @@ async function main() {
         { id: 'NITROPHOS', name: 'Nitrophos', grade: '26-14-0', nKg: 13.0, pKg: 3.15, kKg: null, price: 5500 },
         { id: 'MOP', name: 'MOP', grade: '0-0-60', nKg: null, pKg: null, kKg: 25.0, price: 7000 },
         { id: 'SOP', name: 'SOP', grade: '0-0-50', nKg: null, pKg: null, kKg: 21.0, price: 9500 },
+        { id: 'CAN', name: 'Calcium Ammonium Nitrate (CAN)', grade: '26-0-0 + 8%Ca', nKg: 13.0, pKg: null, kKg: null, price: 4500 },
+        { id: 'SSP', name: 'Single Super Phosphate (SSP)', grade: '0-18-0 + 11%S + 20%Ca', nKg: null, pKg: 3.93, kKg: null, price: 2400 },
         { id: 'GYPSUM', name: 'Agricultural Gypsum', grade: 'CaSO4·2H2O', nKg: null, pKg: null, kKg: null, price: 1200 },
     ];
 
     for (const f of fertilizers) {
         await prisma.commercialFertilizer.upsert({
             where: { id: f.id },
-            update: {},
+            update: {
+                commercialName: f.name,
+                grade: f.grade,
+                bagWeightKg: 50,
+                nKgPerBag: f.nKg,
+                pElementalKgPerBag: f.pKg,
+                kElementalKgPerBag: f.kKg,
+                typicalPricePkrPerBag: f.price,
+            },
             create: {
                 id: f.id,
                 commercialName: f.name,

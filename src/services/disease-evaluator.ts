@@ -77,7 +77,14 @@ export async function evaluateDiseaseRisk(
         let triggerDay = null;
 
         for (const day of adjustedForecast) {
-            const tempOk = checkTemp(day.adjTempAvgC, trigger.tempMinC, trigger.tempMaxC);
+            // Heavy monsoon rain (>= 10 mm/day) saturates flat tunnel beds via runoff/seepage
+            const tunnelSoilWaterlogged =
+                tunnelTypeId !== 'OPEN_FIELD' &&
+                trigger.diseaseId === 'BACTERIAL_WILT' &&
+                (day.rainfallMm ?? 0) >= 10;
+
+            const tempOk = checkTemp(day.adjTempAvgC, trigger.tempMinC, trigger.tempMaxC) ||
+                (tunnelSoilWaterlogged && checkTemp(day.tempAvgC, trigger.tempMinC, trigger.tempMaxC));
             const humidityOk = checkHumidity(day.adjHumidityPct, trigger.humidityPctMin, trigger.humidityPctMax);
 
             const effectiveRain = day.adjRainfallMm !== undefined ? day.adjRainfallMm : day.rainfallMm;
@@ -88,7 +95,7 @@ export async function evaluateDiseaseRisk(
                 (day.leafWetnessHours ?? 0) >= 6;
 
             const rainfallOk = trigger.rainfallMmTrigger
-                ? (effectiveRain >= Number(trigger.rainfallMmTrigger) || condensationSaturated)
+                ? (effectiveRain >= Number(trigger.rainfallMmTrigger) || condensationSaturated || tunnelSoilWaterlogged)
                 : true;
 
             // Blossom End Rot also triggers under severe canopy heat stress (adjTempMaxC >= 35°C), even in humid tunnels
