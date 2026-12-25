@@ -16,7 +16,8 @@ class FarmersService {
         });
 
         logger.info(`Farmer created: ${farmer.id}`);
-        return farmer;
+        const { passwordHash, ...safe } = farmer;
+        return safe;
     }
 
     async getAllFarmers() {
@@ -33,10 +34,10 @@ class FarmersService {
             include: { plots: true },
         });
 
-        if (!farmer) throw 'FARMER_NOT_FOUND'
+        if (!farmer) throw new Error('FARMER_NOT_FOUND');
 
         const { passwordHash, ...safe } = farmer;
-        return farmer;
+        return safe;
     }
 
     async updateFarmer(id: string, data: UpdateFarmerInput) {
@@ -48,7 +49,8 @@ class FarmersService {
         });
 
         logger.info(`Farmer updated: ${id}`);
-        return updated;
+        const { passwordHash, ...safe } = updated;
+        return safe;
     }
 
     async deleteFarmer(id: string) {

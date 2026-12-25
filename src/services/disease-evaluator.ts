@@ -79,11 +79,26 @@ export async function evaluateDiseaseRisk(
         for (const day of adjustedForecast) {
             const tempOk = checkTemp(day.adjTempAvgC, trigger.tempMinC, trigger.tempMaxC);
             const humidityOk = checkHumidity(day.adjHumidityPct, trigger.humidityPctMin, trigger.humidityPctMax);
+
+            const effectiveRain = day.adjRainfallMm !== undefined ? day.adjRainfallMm : day.rainfallMm;
+            const condensationSaturated =
+                tunnelTypeId !== 'OPEN_FIELD' &&
+                trigger.diseaseId === 'LATE_BLIGHT' &&
+                day.adjHumidityPct >= 92 &&
+                (day.leafWetnessHours ?? 0) >= 6;
+
             const rainfallOk = trigger.rainfallMmTrigger
-                ? day.rainfallMm >= Number(trigger.rainfallMmTrigger)
+                ? (effectiveRain >= Number(trigger.rainfallMmTrigger) || condensationSaturated)
                 : true;
 
-            if (tempOk && humidityOk && rainfallOk) {
+            // Blossom End Rot also triggers under severe canopy heat stress (adjTempMaxC >= 35°C), even in humid tunnels
+            const berHeatStress =
+                trigger.diseaseId === 'BLOSSOM_END_ROT' &&
+                (day.adjTempMaxC ?? day.adjTempAvgC) >= 35;
+
+            const dayMet = (tempOk && humidityOk && rainfallOk) || berHeatStress;
+
+            if (dayMet) {
                 consecutiveDaysMet++;
                 if (consecutiveDaysMet >= trigger.consecutiveDays) {
                     triggerDay = day;

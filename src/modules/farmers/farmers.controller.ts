@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import farmersService from './farmers.service';
 import { createFarmerSchema, updateFarmerSchema } from './farmers.schema';
+import { AuthenticatedRequest } from '../../middleware/auth.middleware';
 
 
 class FarmersController {
@@ -30,8 +31,9 @@ class FarmersController {
 
     async getAll(req: Request, res: Response, next: NextFunction) {
         try {
-            const farmers = await farmersService.getAllFarmers();
-            res.json(farmers);
+            const reqFarmerId = (req as AuthenticatedRequest).farmerId;
+            const farmer = await farmersService.getFarmerById(reqFarmerId);
+            res.json([farmer]);
         } catch (error) {
             next(error);
         }
@@ -39,6 +41,11 @@ class FarmersController {
 
     async getById(req: Request, res: Response, next: NextFunction) {
         try {
+            const reqFarmerId = (req as AuthenticatedRequest).farmerId;
+            if (req.params.id !== reqFarmerId) {
+                res.status(403).json({ error: 'Forbidden' });
+                return;
+            }
             const farmer = await farmersService.getFarmerById(req.params.id as string);
             res.json(farmer);
         } catch (error: any) {
@@ -53,6 +60,11 @@ class FarmersController {
 
     async update(req: Request, res: Response, next: NextFunction) {
         try {
+            const reqFarmerId = (req as AuthenticatedRequest).farmerId;
+            if (req.params.id !== reqFarmerId) {
+                res.status(403).json({ error: 'Forbidden' });
+                return;
+            }
             const parsed = updateFarmerSchema.safeParse(req.body);
 
             if (!parsed.success) {
@@ -76,6 +88,11 @@ class FarmersController {
 
     async delete(req: Request, res: Response, next: NextFunction) {
         try {
+            const reqFarmerId = (req as AuthenticatedRequest).farmerId;
+            if (req.params.id !== reqFarmerId) {
+                res.status(403).json({ error: 'Forbidden' });
+                return;
+            }
             await farmersService.deleteFarmer(req.params.id as string);
             res.status(204).send();
         } catch (error: any) {

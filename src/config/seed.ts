@@ -711,7 +711,7 @@ async function main() {
             humidityPctMin: null, humidityPctMax: 50,
             consecutiveDays: 3,
             rainfallMmTrigger: null,
-            riskWindowStageNums: [3, 4],
+            riskWindowStageNums: [2, 3, 4],
         },
     ];
 

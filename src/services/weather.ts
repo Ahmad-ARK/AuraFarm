@@ -123,6 +123,7 @@ export function applyTunnelAdjustments(forecast: DailyForecast[], tunnelType: an
             adjTempMinC: day.tempMinC,
             adjTempAvgC: day.tempAvgC,
             adjHumidityPct: day.humidityPct,
+            adjRainfallMm: day.rainfallMm,
             leafWetnessHours: estimateLeafWetness(day.humidityPct, day.rainfallMm),
         }));
     }
@@ -142,7 +143,8 @@ export function applyTunnelAdjustments(forecast: DailyForecast[], tunnelType: an
             adjTempMinC: adjTempMin,
             adjTempAvgC: Math.round(adjTempAvg * 10) / 10,
             adjHumidityPct: adjHumidity,
-            leafWetnessHours: estimateLeafWetness(adjHumidity, day.rainfallMm),
+            adjRainfallMm: 0, // plastic roof blocks direct rain splash
+            leafWetnessHours: estimateLeafWetness(adjHumidity, 0),
         };
     });
 }

@@ -211,10 +211,15 @@ async function convertToBags(
     const UREA = await getFert('UREA');
 
     if (pH > 7.8 && pAdj > 0) {
-        // Use Nitrophos first up to pAdj (credits both P and N, avoids double-dosing P)
-        const npBagsForP = Math.floor(pAdj / Number(NP.pElementalKgPerBag));
-        const maxNpBagsForN = Math.ceil(nAdj / Number(NP.nKgPerBag));
-        const npBags = Math.min(npBagsForP, maxNpBagsForN);
+        const dapN = Number(DAP.nKgPerBag);
+        const dapP = Number(DAP.pElementalKgPerBag);
+        const npN = Number(NP.nKgPerBag);
+        const npP = Number(NP.pElementalKgPerBag);
+
+        // Solve 2x2 linear balance (DAP + Nitrophos) so DAP's N contribution isn't ignored
+        const det = (dapP * npN) - (dapN * npP); // 10.35*13 - 9*3.15 = 106.2
+        const npExact = det > 0 ? Math.max(0, ((dapP * nAdj) - (dapN * pAdj)) / det) : 0;
+        const npBags = Math.min(Math.floor(pAdj / npP), Math.round(npExact));
 
         if (npBags > 0) {
             bags.push({
@@ -226,10 +231,8 @@ async function convertToBags(
             });
         }
 
-        const pRemaining = Math.max(0, pAdj - npBags * Number(NP.pElementalKgPerBag));
-        const nAfterNP = Math.max(0, nAdj - npBags * Number(NP.nKgPerBag));
-
-        const dapBags = pRemaining > 0 ? Math.ceil(pRemaining / Number(DAP.pElementalKgPerBag)) : 0;
+        const pRemaining = Math.max(0, pAdj - npBags * npP);
+        const dapBags = pRemaining > 0 ? Math.ceil(pRemaining / dapP) : 0;
         if (dapBags > 0) {
             bags.push({
                 fertilizerId: 'DAP',
@@ -240,7 +243,8 @@ async function convertToBags(
             });
         }
 
-        const nRemaining = Math.max(0, nAfterNP - dapBags * Number(DAP.nKgPerBag));
+        const nDelivered = (npBags * npN) + (dapBags * dapN);
+        const nRemaining = Math.max(0, nAdj - nDelivered);
         const ureaBags = nRemaining > 0 ? Math.ceil(nRemaining / Number(UREA.nKgPerBag)) : 0;
         if (ureaBags > 0) {
             bags.push({

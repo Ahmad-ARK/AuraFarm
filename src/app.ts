@@ -10,6 +10,7 @@ import testRouter from './routes/test.routes';
 import authRouter from './modules/auth/auth.routes.js';
 import { getForecast } from './services/weather';
 import diseaseRoutes from './modules/disease/disease.routes';
+import { authenticate } from './middleware/auth.middleware';
 
 
 
@@ -33,7 +34,7 @@ app.use('/api/farmers', farmersRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/farm-plots', farmPlotsRouter);
 app.use('/api/crop-cycles', cropCyclesRouter);
-app.use('/test', testRouter);
+app.use('/test', authenticate, testRouter);
 app.use('/api/disease', diseaseRoutes);
 
 

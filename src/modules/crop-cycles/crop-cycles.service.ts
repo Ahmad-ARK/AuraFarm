@@ -157,10 +157,10 @@ class CropCyclesService {
 
         if (!cycle) throw new Error('CYCLE_NOT_FOUND');
 
-        const daysSinceTransplant = Math.floor(
-            (new Date().getTime() - new Date(cycle.transplantDate).getTime())
-            / (1000 * 60 * 60 * 24)
-        );
+        const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;
+        const nowPktDay = Math.floor((Date.now() + PKT_OFFSET_MS) / 86_400_000);
+        const transplantDay = Math.floor(new Date(cycle.transplantDate).getTime() / 86_400_000);
+        const daysSinceTransplant = nowPktDay - transplantDay;
 
         // Query DB for stage — crop-agnostic, works for any crop
         const stage = await prisma.growthStage.findFirst({

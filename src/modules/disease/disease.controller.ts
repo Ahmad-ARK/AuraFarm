@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import prisma from '../../config/database';
+import { AuthenticatedRequest } from '../../middleware/auth.middleware';
 
 const MODAL_URL = 'https://m-hussnain4646--tomato-disease-api-fastapi-app.modal.run/predict';
 
@@ -11,6 +12,25 @@ export async function predictDisease(req: Request & { file?: Express.Multer.File
         }
 
         const cycleId = req.body.cycleId as string | undefined;
+        const reqFarmerId = (req as AuthenticatedRequest).farmerId;
+
+        // Validate cycle ownership BEFORE forwarding the image to Modal
+        let ownedCycleId: string | undefined;
+        if (cycleId) {
+            const cycle = await prisma.cropCycle.findUnique({
+                where: { id: cycleId },
+                include: { plot: { select: { farmerId: true } } },
+            });
+            if (!cycle) {
+                res.status(404).json({ error: 'Cycle not found' });
+                return;
+            }
+            if (cycle.plot.farmerId !== reqFarmerId) {
+                res.status(403).json({ error: 'Forbidden' });
+                return;
+            }
+            ownedCycleId = cycle.id;
+        }
 
         const form = new FormData();
         const blob = new Blob([new Uint8Array(req.file.buffer)], { type: req.file.mimetype });
@@ -19,6 +39,7 @@ export async function predictDisease(req: Request & { file?: Express.Multer.File
         const response = await fetch(MODAL_URL, {
             method: 'POST',
             body: form,
+            signal: AbortSignal.timeout(35_000),
         });
 
         if (!response.ok) {
@@ -29,21 +50,23 @@ export async function predictDisease(req: Request & { file?: Express.Multer.File
 
         const data = await response.json() as Record<string, any>;
 
-        // Persist scan if a cycleId was provided
-        if (cycleId) {
-            const cycle = await prisma.cropCycle.findUnique({ where: { id: cycleId } });
-            if (cycle) {
-                await prisma.leafScan.create({
-                    data: {
-                        cycleId,
-                        prediction: String(data.prediction ?? data.class ?? 'Unknown'),
-                        confidence: Number(data.confidence ?? 0),
-                    },
-                });
-            }
+        const rawConf = Number(data.confidence ?? 0);
+        const confidence = rawConf > 0 && rawConf <= 1 ? rawConf * 100 : rawConf;
+        const prediction = String(data.prediction ?? data.class ?? 'Unknown');
+        const abstained = confidence < 50;
+
+        // Only persist non-abstained scans to cycle history
+        if (ownedCycleId && !abstained) {
+            await prisma.leafScan.create({
+                data: {
+                    cycleId: ownedCycleId,
+                    prediction,
+                    confidence,
+                },
+            });
         }
 
-        res.json(data);
+        res.json({ ...data, prediction, confidence, abstained });
 
     } catch (err: any) {
         console.error('Disease proxy error:', err);
@@ -54,6 +77,19 @@ export async function predictDisease(req: Request & { file?: Express.Multer.File
 export async function getLeafScans(req: Request, res: Response) {
     try {
         const cycleId = req.params.cycleId as string;
+        const reqFarmerId = (req as AuthenticatedRequest).farmerId;
+        const cycle = await prisma.cropCycle.findUnique({
+            where: { id: cycleId },
+            include: { plot: { select: { farmerId: true } } },
+        });
+        if (!cycle) {
+            res.status(404).json({ error: 'Cycle not found' });
+            return;
+        }
+        if (cycle.plot.farmerId !== reqFarmerId) {
+            res.status(403).json({ error: 'Forbidden' });
+            return;
+        }
         const scans = await prisma.leafScan.findMany({
             where: { cycleId },
             orderBy: { scannedAt: 'desc' },
