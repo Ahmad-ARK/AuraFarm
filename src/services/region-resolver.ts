@@ -26,7 +26,8 @@ const REGION_POLYGONS: Record<string, LonLat[]> = {
     'KPK-VALLEY': [
         [70.25, 31.00], [70.65, 31.35], [71.02, 31.80], [71.20, 32.30],
         [71.35, 32.85], [71.75, 33.20], [72.20, 33.90], [72.65, 33.90],
-        [73.15, 33.85], [73.55, 34.00], [74.10, 34.90], [73.70, 36.85],
+        [73.15, 33.85], [73.55, 34.00], [74.10, 34.65], [76.50, 34.75],
+        [77.10, 35.40], [75.80, 36.95], [73.70, 36.85],
         [71.50, 36.50], [71.10, 35.00], [70.95, 33.95], [69.90, 33.40],
         [69.25, 32.20], [69.35, 31.55],
     ],
@@ -65,7 +66,13 @@ const DISTRICT_TO_REGION: Record<string, string> = {
     haripur: 'KPK-VALLEY', abbottabad: 'KPK-VALLEY', mansehra: 'KPK-VALLEY', kohat: 'KPK-VALLEY',
     karak: 'KPK-VALLEY', bannu: 'KPK-VALLEY', 'lakki marwat': 'KPK-VALLEY',
     'dera ismail khan': 'KPK-VALLEY', 'd.i. khan': 'KPK-VALLEY', tank: 'KPK-VALLEY',
-    // Punjab & ICT
+    // Gilgit-Baltistan & Northern AJK
+    gilgit: 'KPK-VALLEY', skardu: 'KPK-VALLEY', hunza: 'KPK-VALLEY', nagar: 'KPK-VALLEY',
+    ghizer: 'KPK-VALLEY', diamer: 'KPK-VALLEY', chilas: 'KPK-VALLEY', astore: 'KPK-VALLEY',
+    shigar: 'KPK-VALLEY', ghanche: 'KPK-VALLEY', muzaffarabad: 'KPK-VALLEY', neelum: 'KPK-VALLEY',
+    bagh: 'KPK-VALLEY', poonch: 'KPK-VALLEY', rawalakot: 'KPK-VALLEY', kotli: 'KPK-VALLEY',
+    // Punjab, ICT & Southern AJK
+    mirpur: 'PUN-PLAINS', bhimber: 'PUN-PLAINS',
     lahore: 'PUN-PLAINS', kasur: 'PUN-PLAINS', sheikhupura: 'PUN-PLAINS', 'nankana sahib': 'PUN-PLAINS',
     okara: 'PUN-PLAINS', sahiwal: 'PUN-PLAINS', pakpattan: 'PUN-PLAINS', faisalabad: 'PUN-PLAINS',
     jhang: 'PUN-PLAINS', 'toba tek singh': 'PUN-PLAINS', chiniot: 'PUN-PLAINS',
@@ -136,7 +143,10 @@ export async function resolveRegion(
     if (!candidateId && province) {
         const prov = province.trim().toLowerCase();
         if (prov === 'punjab' || prov.includes('islamabad')) candidateId = 'PUN-PLAINS';
-        else if (prov === 'kpk' || prov.includes('khyber')) candidateId = 'KPK-VALLEY';
+        else if (prov === 'kpk' || prov.includes('khyber') || prov.includes('gilgit') || prov.includes('baltistan')) candidateId = 'KPK-VALLEY';
+        else if (prov.includes('azad') || prov.includes('kashmir') || prov === 'ajk') {
+            candidateId = latitude < 33.4 ? 'PUN-PLAINS' : 'KPK-VALLEY';
+        }
         else if (prov === 'balochistan') candidateId = 'BAL-UPLANDS';
         else if (prov === 'sindh') candidateId = latitude < 25.15 ? 'SND-COASTAL' : 'SND-UPPER';
     }

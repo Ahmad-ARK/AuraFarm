@@ -18,7 +18,7 @@ function normalizeProvince(province: string): string {
     return province.trim();
 }
 
-async function lookupBaseline(
+export async function lookupBaseline(
     district: string | null,
     regionId: string | null,
     province: string | null

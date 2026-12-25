@@ -53,7 +53,8 @@ export async function predictDisease(req: Request & { file?: Express.Multer.File
         const rawConf = Number(data.confidence ?? 0);
         const confidence = rawConf > 0 && rawConf <= 1 ? rawConf * 100 : rawConf;
         const prediction = String(data.prediction ?? data.class ?? 'Unknown');
-        const abstained = confidence < 50;
+        const ABSTAIN_THRESHOLD = 60;
+        const abstained = confidence < ABSTAIN_THRESHOLD;
 
         // Only persist non-abstained scans to cycle history
         if (ownedCycleId && !abstained) {

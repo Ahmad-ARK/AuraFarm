@@ -1,5 +1,6 @@
 import prisma from "../config/database";
 import logger from "../config/logger";
+import { lookupBaseline } from "./soil-fallback";
 
 
 interface FertilizerContext {
@@ -183,18 +184,23 @@ function selectKSource(ecEffective: number, waterSource: any): string {
 }
 
 
+function roundStep(value: number, step: number = 0.1): number {
+    const inv = Math.round(1 / step);
+    return Math.round(value * inv) / inv;
+}
+
 function roundTenth(value: number): number {
     return Math.round(value * 10) / 10;
 }
 
-function roundPrimaryBags(exactBags: number): number {
+function roundPrimaryBags(exactBags: number, step: number = 0.1): number {
     if (exactBags <= 0) return 0;
-    return Math.max(0.1, roundTenth(exactBags));
+    return Math.max(step, roundStep(exactBags, step));
 }
 
-function roundBackfillBags(exactBags: number): number {
+function roundBackfillBags(exactBags: number, step: number = 0.1): number {
     if (exactBags <= 0) return 0;
-    return roundTenth(exactBags);
+    return roundStep(exactBags, step);
 }
 
 
@@ -209,6 +215,10 @@ async function convertToBags(
     acres: number,
     stageNumber: number
 ) {
+    // Allow 0.05-bag (2.5 kg half-dhari) steps on micro-plots < 0.5 acre
+    const bagStep = acres < 0.5 ? 0.05 : 0.1;
+    const invStep = Math.round(1 / bagStep);
+
     const bags: Array<{
         fertilizerId: string;
         bagsRequired: number;
@@ -249,12 +259,12 @@ async function convertToBags(
     const topDressPurpose = useCanTopDress && CAN ? 'N + Ca' : 'N';
 
     if (pH > 7.8 && pAdj > 0 && !useCanTopDress) {
-        // Solve 2x2 linear balance (DAP + Nitrophos) with 0.1-bag (5 kg dhari) precision
+        // Solve 2x2 linear balance (DAP + Nitrophos) with dhari precision
         const det = (dapP * npN) - (dapN * npP); // 10.35*13 - 9*3.15 = 106.2
         const npExact = det > 0 ? Math.max(0, ((dapP * nAdj) - (dapN * pAdj)) / det) : 0;
-        const maxNpByP = Math.floor((pAdj / npP) * 10) / 10;
-        const maxNpByN = nAdj > 0 ? Math.floor(((nAdj * 1.10) / npN) * 10) / 10 : 0;
-        const npBags = Math.min(maxNpByP, maxNpByN, roundTenth(npExact));
+        const maxNpByP = Math.floor((pAdj / npP) * invStep) / invStep;
+        const maxNpByN = nAdj > 0 ? Math.floor(((nAdj * 1.10) / npN) * invStep) / invStep : 0;
+        const npBags = Math.min(maxNpByP, maxNpByN, roundStep(npExact, bagStep));
 
         if (npBags > 0) {
             bags.push({
@@ -270,10 +280,10 @@ async function convertToBags(
         const nAfterNP = npBags * npN;
 
         const dapBagsWanted = pRemaining > 0
-            ? (npBags > 0 ? roundBackfillBags(pRemaining / dapP) : roundPrimaryBags(pRemaining / dapP))
+            ? (npBags > 0 ? roundBackfillBags(pRemaining / dapP, bagStep) : roundPrimaryBags(pRemaining / dapP, bagStep))
             : 0;
         const maxDapByN = SSP
-            ? Math.max(0, roundTenth(Math.max(0, (nAdj * 1.15) - nAfterNP) / dapN))
+            ? Math.max(0, roundStep(Math.max(0, (nAdj * 1.15) - nAfterNP) / dapN, bagStep))
             : dapBagsWanted;
         const dapBags = Math.min(dapBagsWanted, maxDapByN);
 
@@ -291,8 +301,8 @@ async function convertToBags(
         if (SSP && pAfterDap > 0) {
             const sspP = Number(SSP.pElementalKgPerBag);
             const sspBags = (npBags === 0 && dapBags === 0)
-                ? roundPrimaryBags(pAfterDap / sspP)
-                : roundBackfillBags(pAfterDap / sspP);
+                ? roundPrimaryBags(pAfterDap / sspP, bagStep)
+                : roundBackfillBags(pAfterDap / sspP, bagStep);
             if (sspBags > 0) {
                 bags.push({
                     fertilizerId: 'SSP',
@@ -307,8 +317,8 @@ async function convertToBags(
         const nDelivered = nAfterNP + (dapBags * dapN);
         const nRemaining = Math.max(0, nAdj - nDelivered);
         const topBags = (npBags === 0 && dapBags === 0)
-            ? roundPrimaryBags(nRemaining / Number(topDressFert.nKgPerBag))
-            : roundBackfillBags(nRemaining / Number(topDressFert.nKgPerBag));
+            ? roundPrimaryBags(nRemaining / Number(topDressFert.nKgPerBag), bagStep)
+            : roundBackfillBags(nRemaining / Number(topDressFert.nKgPerBag), bagStep);
         if (topBags > 0) {
             bags.push({
                 fertilizerId: topDressId,
@@ -323,9 +333,9 @@ async function convertToBags(
         let dapBags = 0;
         if (pAdj > 0) {
             const nBudgetForDap = useCanTopDress ? nAdj * 0.65 : nAdj * 1.15;
-            const dapBagsWanted = roundPrimaryBags(pAdj / dapP);
+            const dapBagsWanted = roundPrimaryBags(pAdj / dapP, bagStep);
             const maxDapByN = SSP
-                ? Math.max(0, roundTenth(nBudgetForDap / dapN))
+                ? Math.max(0, roundStep(nBudgetForDap / dapN, bagStep))
                 : dapBagsWanted;
             dapBags = Math.min(dapBagsWanted, maxDapByN);
 
@@ -343,8 +353,8 @@ async function convertToBags(
             if (SSP && pAfterDap > 0) {
                 const sspP = Number(SSP.pElementalKgPerBag);
                 const sspBags = dapBags === 0
-                    ? roundPrimaryBags(pAfterDap / sspP)
-                    : roundBackfillBags(pAfterDap / sspP);
+                    ? roundPrimaryBags(pAfterDap / sspP, bagStep)
+                    : roundBackfillBags(pAfterDap / sspP, bagStep);
                 if (sspBags > 0) {
                     bags.push({
                         fertilizerId: 'SSP',
@@ -360,8 +370,8 @@ async function convertToBags(
         const nFromDAP = dapBags * dapN;
         const nRemaining = Math.max(0, nAdj - nFromDAP);
         const topBags = dapBags === 0
-            ? roundPrimaryBags(nRemaining / Number(topDressFert.nKgPerBag))
-            : roundBackfillBags(nRemaining / Number(topDressFert.nKgPerBag));
+            ? roundPrimaryBags(nRemaining / Number(topDressFert.nKgPerBag), bagStep)
+            : roundBackfillBags(nRemaining / Number(topDressFert.nKgPerBag), bagStep);
         if (topBags > 0) {
             bags.push({
                 fertilizerId: topDressId,
@@ -373,9 +383,9 @@ async function convertToBags(
         }
     }
 
-    // Potassium (skip 0-bag rows; 0.1-bag / 5 kg precision)
+    // Potassium (skip 0-bag rows; dhari precision)
     const Kfert = await getFert(kSource);
-    const kBags = kAdj > 0 ? roundPrimaryBags(kAdj / Number(Kfert.kElementalKgPerBag)) : 0;
+    const kBags = kAdj > 0 ? roundPrimaryBags(kAdj / Number(Kfert.kElementalKgPerBag), bagStep) : 0;
     if (kBags > 0) {
         bags.push({
             fertilizerId: kSource,
@@ -393,7 +403,7 @@ async function convertToBags(
         const bagWeight = GYPSUM.bagWeightKg || 50;
         bags.push({
             fertilizerId: 'GYPSUM',
-            bagsRequired: roundPrimaryBags(gypsumKg / bagWeight),
+            bagsRequired: roundPrimaryBags(gypsumKg / bagWeight, bagStep),
             kgTotal: roundTenth(gypsumKg),
             applicationTiming: 'Before transplant',
             purpose: 'GYPSUM',
@@ -411,9 +421,19 @@ export async function calculateFertilizerRecommendation(cycleId: string, stageId
     // Step 1
     const ctx = await loadContext(cycleId);
     const pH = Number(ctx.soil.ph);
-    const soilEC = (ctx.soil.ecDsm !== null && ctx.soil.ecDsm !== undefined)
-        ? Number(ctx.soil.ecDsm)
-        : 0.8;
+    let soilEC = 0.8;
+    if (ctx.soil.ecDsm !== null && ctx.soil.ecDsm !== undefined) {
+        soilEC = Number(ctx.soil.ecDsm);
+    } else {
+        const baseline = await lookupBaseline(
+            ctx.plot.district ?? null,
+            ctx.plot.regionId ?? null,
+            ctx.plot.province ?? null
+        );
+        soilEC = baseline?.ecDsm !== null && baseline?.ecDsm !== undefined
+            ? Number(baseline.ecDsm)
+            : 0.8;
+    }
     const acres = Number(ctx.plot.areaAcres) || 1;
 
     // Step 2 — scale base NPK by plot acreage

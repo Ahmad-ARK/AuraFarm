@@ -144,6 +144,22 @@ class FarmPlotsController {
                 return;
             }
 
+            // Preserve previous/baseline EC, OC, and texture when farmer submits a pH-only lab test
+            const { lookupBaseline } = await import('../../services/soil-fallback');
+            const prevActive = await prisma.plotSoilData.findFirst({
+                where: { plotId, isActive: true },
+                orderBy: { recordedAt: 'desc' },
+            });
+            const baseline = await lookupBaseline(
+                existingPlot.district ?? null,
+                existingPlot.regionId ?? null,
+                existingPlot.province ?? null
+            );
+
+            const resolvedEc = ecNum !== null ? ecNum : (prevActive?.ecDsm ?? baseline?.ecDsm ?? null);
+            const resolvedOc = ocNum !== null ? ocNum : (prevActive?.organicCarbonPct ?? baseline?.organicCarbonPct ?? null);
+            const resolvedTexture = texture || prevActive?.texture || baseline?.texture || null;
+
             // Deactivate any existing active soil data for this plot
             await prisma.plotSoilData.updateMany({
                 where: { plotId, isActive: true },
@@ -157,9 +173,9 @@ class FarmPlotsController {
                     dataSource: 'FARMER_LAB',
                     confidenceLevel: 'HIGH',
                     ph: phNum,
-                    ecDsm: ecNum ?? null,
-                    organicCarbonPct: ocNum ?? null,
-                    texture: texture || null,
+                    ecDsm: resolvedEc,
+                    organicCarbonPct: resolvedOc,
+                    texture: resolvedTexture,
                     isActive: true,
                 },
             });
